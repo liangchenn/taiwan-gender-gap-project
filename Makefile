@@ -19,7 +19,7 @@ setup:
 
 .PHONY: data
 data:
-	$(PYTHON) -m dvc pull
+	.venv/bin/python -m dvc pull
 
 
 .PHONY: clean
