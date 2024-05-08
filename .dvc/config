@@ -1,0 +1,14 @@
+[core]
+    remote = origin
+
+
+['remote "origin"']
+    url = ssh://liangcheng@node01:/home/liangcheng/shared/buckets/gender-gap/
+    port = 22
+    keyfile = ~/.ssh/id_rsa
+    read_timeout = 0
+    connect_timeout = 0
+
+
+['remote "local"']
+    url = /home/liangcheng/shared/buckets/gender-gap/
