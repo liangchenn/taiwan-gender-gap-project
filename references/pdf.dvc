@@ -1,0 +1,6 @@
+outs:
+- md5: ee1e05aa20c19c679e7316b7fcfea690.dir
+  size: 1926678
+  nfiles: 1
+  hash: md5
+  path: pdf
