@@ -1,4 +1,5 @@
 .DS_Store
 .venv
-.Rproj
+*.Rproj
 .env
+.Rproj.user
