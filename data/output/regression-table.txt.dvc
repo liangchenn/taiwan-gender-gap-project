@@ -1,0 +1,5 @@
+outs:
+- md5: 043f03e44a76eafd73aca2600576c58d
+  size: 3566
+  hash: md5
+  path: regression-table.txt
