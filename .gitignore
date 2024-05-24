@@ -3,3 +3,4 @@
 *.Rproj
 .env
 .Rproj.user
+.Rhistory
