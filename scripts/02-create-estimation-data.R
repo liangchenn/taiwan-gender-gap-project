@@ -1,7 +1,7 @@
 #' @README:
 #' =======
 #' - author: Liang-Cheng Chen
-#' - created_at: 2024-05-24
+#' - created_at: 2024-05-2
 #' - last_modified_at: 2024-05-29
 #'
 #'
@@ -62,26 +62,27 @@ library(lubridate)
 
 # Functions ----------------------------------------------------------------
 
-create_estimation_dataset <- function(year, month) {
+create_estimation_dataset <- function(target_year, target_month) {
 
   WAGE_CAP <- 182000
 
   # files were stored with western yyyy format, convert ROC year to western format
-  year <- fifelse(year <= 1800, year + 1911, year)
+  target_year <- fifelse(target_year <= 1800, target_year + 1911, target_year)
 
-  opdte_inter_file <- sprintf("data/raw/OPDTE/year=%d/month=%02d/part-0.parquet", year, month)
-  enrollment_inter_file <- sprintf("data/raw/ENROL/year=%d/month=%02d/part-0.parquet", year, month)
+  opdte_inter_file <- sprintf("data/raw/OPDTE/year=%d/month=%02d/part-0.parquet", target_year, target_month)
+  enrollment_inter_file <- sprintf("data/raw/ENROL/year=%d/month=%02d/part-0.parquet", target_year, target_month)
 
 
-  # open data: first filter for current year-month, estimated to lose 5% of entries
+  # open data: first filter for current year-month, estimated to lose 5-10% of entries
   opdte_data <- arrow::open_dataset(opdte_inter_file) %>%
-    filter(year == year, month == month) %>%
+    filter(year == target_year, month == target_month) %>%
+    collect() %>%
     # around ~0.04% of doctors have records in both general western and dental or traditional med fields
     # currently drop these samples, keep only one-field doctors
     group_by(year, month, isoweek, is_weekend, HOSP_ID, FUNC_TYPE, PRSN_ID) %>%
     mutate(valid_counts = n()) %>%
     filter(valid_counts == 1) %>%
-    collect()
+    data.table()
 
   # since filter within groupby summarization is not possible under arrow's acero operation
   # collect the data first, and do the summarization using data.table for performance
@@ -103,12 +104,12 @@ create_estimation_dataset <- function(year, month) {
   # enrollment data to extract gender,  salary
   enroll_data <- arrow::open_dataset(enrollment_inter_file) %>%
     filter(year == year, month == month) %>%
-    rename(ID = PRSN_ID) %>%
     mutate(
       salary = ID1_AMT,
       is_wage_capped = ifelse(ID1_AMT == WAGE_CAP, 1, 0)
     ) %>%
-    collect()
+    collect() %>%
+    data.table()
 
   # merge data
 
@@ -127,7 +128,7 @@ create_estimation_dataset <- function(year, month) {
 
 
 start_year <- 2020
-end_year <- 2020
+end_year <- 2016
 
 years <- start_year:end_year
 
@@ -180,19 +181,17 @@ for (year in years) {
 
 # Testing -----------------------------------------------------------------
 
-
-s <- Sys.time()
-tmp <- create_estimation_dataset(2020, 1)
-e <- Sys.time()
-print(e-s)
-
-
-
-
-
-
-
-
-
-
-
+# 
+# s <- Sys.time()
+# tmp <- create_estimation_dataset(2020, 1)
+# e <- Sys.time()
+# print(e-s)
+# 
+# 
+# validate_df <- tmp[
+#   , .(.N), by = .(year, month, HOSP_ID, FUNC_TYPE, PRSN_ID)
+# ]
+# 
+# validate_df[N != 1]
+# 
+# 

@@ -22,18 +22,45 @@
 
 #TODO: add criteria to filter sample e.g. work days > 10, Func Type in {...}
 
+
+# Setups ------------------------------------------------------------------
+
+# (1) working directory
+
+WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap/")
+
+if (fs::dir_exists(WORKING_DIR_PATH)) {
+  setwd(WORKING_DIR_PATH)
+  message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
+} else {
+  message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
+}
+
+
+
 # Packages ------------------------------------------------------------------------------------
 
 library(data.table)
 library(arrow)
 library(dplyr)
-library(xtable)
+# library(xtable)
 
+
+
+# Utils -------------------------------------------------------------------
+
+source("src/summary-statistics.R")
 
 # Main ----------------------------------------------------------------------------------------
 
-raw_monthly_estimation_data <- arrow::open_dataset("data/processed/latest-estimation-data")
+raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data.parquet")
 raw_monthly_estimation_data[, gender := fifelse(ID_S == 1, "Male", "Female")]
+raw_monthly_estimation_data[, age := as.integer(lubridate::time_length(current_year - birth_year, unit = 'year'))]
+raw_monthly_estimation_data[, roc := fifelse(ID_ROC == 0, 1, 0)]
+
+
+restricted_sample_data <- raw_monthly_estimation_data[(age >= 18) & (age <= 65)]
+
 
 #' (1) basic summary
 #'
@@ -45,36 +72,29 @@ raw_monthly_estimation_data[, gender := fifelse(ID_S == 1, "Male", "Female")]
 #'    work day per month, visists per month, wage capped ratio...
 #'    num of doctor-month, num of unique doctor
 
-basic_summary_all <- raw_monthly_estimation_data[
-  , .(
-    monthly_salary = mean(salary),
-    daily_salary = mean(salary / n_work_days),
-    wage_capped_ratio = mean(is_wage_capped),
-    work_days_per_month = mean(n_work_days / n_work_weeks),
-    weekend_work_days_per_month = mean(n_weekend_work_days / n_weekend_work_weeks),
-    observations = .N,
-    n_doctors = uniqueN(PRSN_ID)
+
+
+
+basic_summary_overall <- generate_basic_sample_summary(raw_monthly_estimation_data)
+
+basic_summary_restricted <- generate_basic_sample_summary(restricted_sample_data)
+
+summary(raw_monthly_estimation_data$age)
+
+
+raw_monthly_estimation_data %>%
+  group_by(gender) %>%
+  summarise(
+    mean(age, na.rm = T),
+    sd(age, na.rm = T),
+    quantile(age, 0, na.rm = T),
+    quantile(age, 0.25, na.rm = T),
+    quantile(age, 0.5, na.rm = T),
+    quantile(age, 0.75, na.rm = T),
+    quantile(age, 1, na.rm = T)
   )
-][, gender := "All"]
-
-basic_summary_by_gender <- raw_monthly_estimation_data[
-  , .(
-    monthly_salary = mean(salary),
-    daily_salary = mean(salary / n_work_days),
-    wage_capped_ratio = mean(is_wage_capped),
-    work_days_per_month = mean(n_work_days / n_work_weeks),
-    weekend_work_days_per_month = mean(n_weekend_work_days / n_weekend_work_weeks),
-    observations = .N,
-    n_doctors = uniqueN(PRSN_ID)
-  ),
-  by = .(gender)
-]
 
 
-basic_summary <- rbind(basic_summary_all, basic_summary_by_gender) %>%
-  melt.data.table(id.vars = "gender", variable.name = "metric") %>%
-  dcast.data.table(metric ~ gender, value.var = "value")
-
-
-
+write.csv(basic_summary_overall, "results/summary/overall-sample-basic-summary.csv")
+write.csv(basic_summary_restricted, "results/summary/age-18-65-sample-basic-summary.csv")
 
