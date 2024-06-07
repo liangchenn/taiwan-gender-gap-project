@@ -31,7 +31,8 @@
 #'    - `msg` (the log message),
 #'    - `name` (identifier for the log source, defaulting to `name_`),
 #'    - `logfile` (path to the log file, defaulting to `logfile_`),
-#'    - `level` (log level, defaulting to `level_`).
+#'    - `level` (log level, defaulting to `level_`),
+#'    - `formatted` (whether to use auto {var} formatted string).
 #'
 #' @examples
 #' # Create a logger
@@ -43,13 +44,14 @@
 #'
 get_logger <- function(name_='main', logfile_='log/output.log', level_='INFO') {
   # create function
-  log <- function (msg, name = name_, logfile = logfile_, level = level_) {
+  log <- function (msg, name = name_, logfile = logfile_, level = level_, formatted=TRUE) {
 
     #time stamp
     ts <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 
     # format log entry
-    entry <- sprintf("%s: [%s][%s]: %s\n", level, ts, name, msg)
+    msg <- ifelse(formatted, format_string(msg), msg)
+    entry <- sprintf("%s: [%s][%s]: %s\n", level, ts, name, format_string(msg))
 
     # stdout output
     cat(entry)
@@ -60,6 +62,34 @@ get_logger <- function(name_='main', logfile_='log/output.log', level_='INFO') {
     }
   }
   return(log)
+}
+
+
+#' **format_string()**
+#' Replace `{placeholders} in a string with variable values.
+#'
+#' This function replaces placeholders in a string, enclosed in curly braces,
+#' with the corresponding variable values. The placeholders should match the
+#' names of variables in the current environment.
+#'
+#' @param s A character vector containing the string with placeholders.
+#' @return A character vector with placeholders replaced by variable values.
+#' @examples
+#'           year <- 2024
+#'           month <- "June"
+#'           format_string("This is {year}, {month}")
+format_string <- function(string) {
+
+  placeholders <- stringi::stri_match_all_regex(string, "\\{([^{}]+)\\}")[[1]][, 2]
+
+  for (placeholder in placeholders) {
+    # evaluate expression from string
+    value <- eval(parse(text = placeholder))
+    # replace the placeholder with value from original string
+    string <- gsub(paste0("{", placeholder, "}"), value, string, fixed = TRUE)
+  }
+
+  return(string)
 }
 
 
