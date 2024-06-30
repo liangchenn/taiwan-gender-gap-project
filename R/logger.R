@@ -21,46 +21,56 @@
 #' This function generates a logger function that writes messages to both the console
 #' and a specified log file.
 #'
-#' @param name_ Default identifier for the source of log messages, default to 'main'.
-#' @param logfile_ Path to the log file where messages will be recorded, default to 'log/output.log'.
-#' @param level_ Default log level (e.g., 'INFO', 'ERROR'), default to 'INFO'.
+#' @param name Default identifier for the source of log messages, default to 'main'.
+#' @param level Default log level (e.g., 'INFO', 'ERROR'), default to 'INFO'.
+#' @param logfile Path to the log file where messages will be recorded, default to 'logs/{name}/{name}-{date}.log'.
 #'
 #' @return Returns a function that takes a message and optionally a log level,
 #' and writes a formatted log entry to the console and to a log file.
 #' The returned logger function has parameters:
 #'    - `msg` (the log message),
-#'    - `name` (identifier for the log source, defaulting to `name_`),
-#'    - `logfile` (path to the log file, defaulting to `logfile_`),
-#'    - `level` (log level, defaulting to `level_`),
 #'    - `formatted` (whether to use auto {var} formatted string).
 #'
 #' @examples
-#' # Create a logger
-#' my_logger <- get_logger(name_='example', logfile_='log/example.log', level_='DEBUG')
 #'
-#' # Use logger
-#' my_logger("This is a debug message")
-#' my_logger("This is an error message", level = "ERROR")
+#' # create a logger
+#' log_info <- get_logger(name='example', level='INFO')
+#' log_error <- get_logger(name='example', level='ERROR')
 #'
-get_logger <- function(name_='main', logfile_='log/output.log', level_='INFO') {
-  # create function
-  log <- function (msg, name = name_, logfile = logfile_, level = level_, formatted=TRUE) {
+#' # use logger
+#' log_info("This is a debug message")
+#' log_error("This is an error message")
+#'
+get_logger <- function(name='main', level='INFO', logfile='') {
+
+  # create custom log function
+  log <- function (msg, formatted=TRUE) {
 
     #time stamp
     ts <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 
     # format log entry
     msg <- ifelse(formatted, format_string(msg), msg)
-    entry <- sprintf("%s: [%s][%s]: %s\n", level, ts, name, format_string(msg))
+    entry <- sprintf("[%s][%s][%s]: %s\n", level, ts, name, format_string(msg))
+    #' output will be like:
+    #' ---
+    #' [INFO][1989-06-04 06:04:00][testing]: your custom message.
 
-    # stdout output
+    # console output
     cat(entry)
 
     # file output
-    if (logfile != "") {
-      write(entry, logfile, append = T)
+    if (logfile == "") {
+      # if logfile is not assigned, auto save to logs/{name}/{name}-{date}.log
+      logdir <- sprintf("logs/%s", name)
+      logfile <- sprintf("%s/%s-%s.log", logdir, name, Sys.Date())
+      fs::dir_create(logdir)
+      fs::file_create(logfile)
     }
+    write(entry, logfile, append = T)
+
   }
+  # return a logger function
   return(log)
 }
 
@@ -91,7 +101,6 @@ format_string <- function(string) {
 
   return(string)
 }
-
 
 
 # Main ----------------------------------------------------------------------------------------
