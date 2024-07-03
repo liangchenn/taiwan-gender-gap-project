@@ -52,10 +52,10 @@ if (fs::dir_exists(WORKING_DIR_PATH)) {
 
 source("R/logger.R")
 
-LOG_FILE <- sprintf("log/create-estimation-data-%s.log", Sys.Date())
+LOG_FILE <- sprintf("log/create-workdates-data-%s.log", Sys.Date())
 
-log_info <- get_logger(name_ = "create-estimation-data", logfile_ = LOG_FILE, level_ = "INFO")
-log_error <- get_logger(name_ = "create-estimation-data", logfile_ = LOG_FILE, level_ = "ERROR")
+log_info <- get_logger(name_ = "create-workdates-data", logfile_ = LOG_FILE, level_ = "INFO")
+log_error <- get_logger(name_ = "create-workdates-data", logfile_ = LOG_FILE, level_ = "ERROR")
 
 
 
@@ -69,7 +69,7 @@ library(lubridate)
 
 
 # Functions ----------------------------------------------------------------
-
+source("src/data-pipelines/working-model-pipeline.R")
 
 # Main --------------------------------------------------------------------
 
@@ -116,6 +116,8 @@ for (year in target_years) {
         log_info(sprintf("...finished loading all files for %s", year_month))
 
         df <- rbindlist(data_list, fill = T)
+        # extract unique FUNC_DATE and PRSN_ID pair
+        df <- distinct(df)
 
 
         output_folder <- fs::path(sprintf("data/raw/workdates/year=%d/month=%02d", year, month))
@@ -150,15 +152,19 @@ for (year in target_years) {
 
 # Testing -----------------------------------------------------------------
 
-
-s <- Sys.time()
-tmp <- create_work_date_dataset(2020, 1)
-e <- Sys.time()
-print(e-s)
-
-
-
-
+# tmp_files <- nhi_path("OPDTE", 2020, 1)
+# 
+# s <- Sys.time()
+# tmp <- create_work_date_dataset(tmp_files[1])
+# e <- Sys.time()
+# print(e-s)
+# 
+# 
+# tmp[, date := lubridate::ymd(FUNC_DATE)]
+# tmp[, `:=`(
+#   year = year(date),
+#   month = month(date)
+# )]
 
 
 
