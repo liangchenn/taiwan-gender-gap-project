@@ -3,6 +3,8 @@
 #' - author: Liang-Cheng Chen
 #' - created_at: 2024-05-29
 #' - last_modified_at:
+#'    - 2024-06-12: summary statistics with working experience data (cohort >= 1976)
+#'    - 2024-08-14: modify to fit newly aggregated estimation data
 #'
 #'
 #' What does this file do?
@@ -53,13 +55,17 @@ source("src/summary-statistics.R")
 
 # Main ----------------------------------------------------------------------------------------
 
-raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data.parquet")
+# raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data.parquet")
+raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+
+
 raw_monthly_estimation_data[, gender := fifelse(ID_S == 1, "Male", "Female")]
 raw_monthly_estimation_data[, age := as.integer(lubridate::time_length(current_year - birth_year, unit = 'year'))]
 raw_monthly_estimation_data[, roc := fifelse(ID_ROC == 0, 1, 0)]
+raw_monthly_estimation_data[, cohort_year := fifelse(month(birth_year) >= 9, year(birth_year) + 1, year(birth_year))]
 
 
-restricted_sample_data <- raw_monthly_estimation_data[(age >= 18) & (age <= 65)]
+restricted_sample_data <- raw_monthly_estimation_data[(age >= 18) & (age <= 65)][cohort_year >= 1976]
 
 
 #' (1) basic summary
@@ -95,6 +101,6 @@ raw_monthly_estimation_data %>%
   )
 
 
-write.csv(basic_summary_overall, "results/summary/overall-sample-basic-summary.csv")
-write.csv(basic_summary_restricted, "results/summary/age-18-65-sample-basic-summary.csv")
+write.csv(basic_summary_overall, "results/summary/overall-sample-basic-summary-with-work-exp.csv")
+write.csv(basic_summary_restricted, "results/summary/age-18-65-sample-basic-summary-with-work-exp.csv")
 

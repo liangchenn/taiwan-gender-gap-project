@@ -2,6 +2,8 @@
 #' ======
 #' - author: Liang-Cheng Chen
 #' - date: 2024-05-22
+#' - modified_at:
+#'    - 2024-08-12: modify to fit new FUNC_DATE pipeline
 #' 
 #' 
 #' What does this file do?
@@ -29,17 +31,12 @@
 
 rm(list = ls()); gc()
 
-# Pipeline ----------------------------------------------------------------
-
-source("src/data-pipelines/physicians-enrollment-pipeline.R")
-# load-in: create_physician_enrollment_dataset()
-
 
 # Setups ------------------------------------------------------------------
 
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap/")
+WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
 
 if (fs::dir_exists(WORKING_DIR_PATH)) {
   setwd(WORKING_DIR_PATH)
@@ -53,12 +50,15 @@ if (fs::dir_exists(WORKING_DIR_PATH)) {
 
 source("R/logger.R")
 
-LOG_FILE <- sprintf("log/enroll-pipeline-%s.log", Sys.Date())
+PIPELINE_NAME <- "create-physician-enrollment"
 
-log_info <- get_logger(name_ = "create-physician-enrollment", logfile_ = LOG_FILE, level_ = "INFO")
-log_error <- get_logger(name_ = "create-physician-enrollment", logfile_ = LOG_FILE, level_ = "ERROR")
+log_info <- get_logger(name = PIPELINE_NAME, level = "INFO")
+log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 
 
+# (3) arrow helpers
+
+source("src/arrow_helpers.R")
 
 # Packages ----------------------------------------------------------------
 
@@ -67,6 +67,84 @@ library(arrow)
 library(dplyr)
 
 
+
+
+# Functions ---------------------------------------------------------------
+
+find_enrol_file_by_year <- function(year, month) {
+  
+  DATA_FOLDER <- "E:/H111235/data/PARQUET/"
+  
+  roc_year <- fifelse(year < 1911, year, year - 1911)
+  
+  file_pattern <- sprintf("ENROL%d%02d", roc_year, month)
+  
+  target_files <- list.files(DATA_FOLDER, pattern = file_pattern, full.names = T)
+  
+  return(target_files)
+}
+
+find_opdte_intermediate_file_by_year <- function(year) {
+  
+  target_file <- list.files(path = sprintf("data/raw/OPDTE/year=%d", year), pattern = "*.parquet", full.names = T)
+  
+  return(target_file)
+}
+
+
+process_single_year_month <- function(year, month) {
+  
+  enrol_files <- find_enrol_file_by_year(year, month)
+  opdte_files <- find_opdte_intermediate_file_by_year(year)
+  
+  log_info("......processing OPDTE intermediate files")
+  opdte_data <- open_dataset(opdte_files) %>%
+    filter(month == month) %>%
+    select(PRSN_ID) %>%
+    mutate(ID = as.character(PRSN_ID)) %>%
+    distinct()
+  
+  log_info("......processing ENROL data")
+  enrol_data <- open_dataset_fix_sch(enrol_files) %>%
+    # since the data column names may be lower/upper cases,
+    # for this stupid inconsistency, we have to unify the column names
+    # Here unify to upper case
+    dplyr::rename_with(toupper) %>%
+    
+    # require columns
+    select(
+      PREM_YM,
+      ID, ID1, ID_S, ID_ROC, ID_STATUS, ID_BIRTHYM,
+      ID1_UNIT, ID1_IDENT, HOME_CITY,
+      ID1_AMT, TOT_UNIT_PREM,
+      # other info that could be use in the future
+      UNIT_ID, UNIT_PREM, INS_PREM
+    ) %>%
+    
+    # filter for valid data
+    filter(
+      ID == ID1,
+      ID_STATUS == 1
+    ) %>%
+    
+    # filter for only doctors/physicians data
+    inner_join(opdte_data, by = c("ID")) %>%
+    
+    # identifier columns appending
+    mutate(
+      date = lubridate::ym(PREM_YM),
+      year = year(date),
+      month = month(date)
+    ) %>%
+    
+    # characteristic info appending
+    mutate(
+      birth_year = lubridate::ym(ID_BIRTHYM),
+      current_year = lubridate::ym(PREM_YM),
+    ) %>%
+    collect()
+  
+}
 
 
 
@@ -83,98 +161,62 @@ target_years <- start_year:end_year
 
 for (year in target_years) {
   
-  
-  log_info(sprintf("Start to processing %s for year=%d", TASK, year))
-  
   for (month in 1:12) {
     
-    year_month <- sprintf("%d-%02d", year, month)
+    log_info("Start to processing data for year={year}, month={month}")
     
-    log_info(sprintf("...processing for %s", year_month))
+    output_dir <- sprintf("data/raw/ENROL/year=%d", year)
+    filename <- sprintf("data-%02d.parquet", month)
+    output_filepath <- file.path(output_dir, filename)
     
-    # handle early skipping cases
-    if (fs::file_exists(sprintf("data/raw/ENROL/year=%d/month=%02d/part-0.parquet", year, month))) {
-      log_info(sprintf("...%s file already exists, proceed to next month", year_month))
-      next
+    if (!fs::dir_exists(output_dir)) {
+      fs::dir_create(output_dir)
     }
     
-    target_enrollment_file <- nhi_path(ENROLLMENT_FILE_PATTERN, year, month)
-    target_opdte_inter_file <- sprintf("data/raw/OPDTE/year=%d/month=%02d/part-0.parquet", year, month)
-    
-    
-    if (!length(target_enrollment_file)) {
-      # skip empty case
-      log_info(sprintf("...found no files for %s", year_month))
-      next
-    }
-    
-    if (!fs::file_exists(target_opdte_inter_file)) {
-      # skip if OPDTE pipeline has not generate intermediate file yet
-      log_info(sprintf("...cannot find opdte intermediate file for %s", year_month))
-      next
+    if (fs::file_exists(output_filepath)) {
+      log_info(sprintf("...year, month = %d, %02d data already exists, skip to next", year, month))
+      next()
     }
     
     # run pipeline
     tryCatch(
       {
         # main process
-        df <- create_physician_enrollment_dataset(target_enrollment_file, target_opdte_inter_file)
-        log_info(sprintf("...finished loading and combinig files for %s", year_month))
+        log_info("...processing data")
+        result_data <- process_single_year_month(year, month)
         
-        
-        output_folder <- fs::path(sprintf("data/raw/%s/year=%d/month=%02d", TASK, year, month))
-        arrow::write_dataset(df, output_folder)
-        log_info(sprintf("...saving data to %s", output_folder))
+        log_info("...saving data")
+        arrow::write_parquet(result_data, output_filepath)
+        log_info(sprintf("...successfully saved to %s", output_filepath))
         
       }, error = function(err) {
         
-        log_error(sprintf("...Error occurred for %s: %s", year_month, err))
+        log_error(sprintf("...Error occurred for %d-%02d: %s", year, month, err))
         
       }, finally = {
         # release unused memory
-        if (exists("df")) {
-          rm(df)
+        if (exists("result_data")) {
+          rm(result_data)
         }
         gc()
         
       }
-    )
+    )# end of try catch
     
   }
   
+    
+    
+    
 }
+  
 
 
-# 
-# tmpfiles <- nhi_path("OPDTE", 2020, 1)
-# 
-# tmpfiles2 <- nhi_path("OPDTE", 2010, 1)
-# 
-# create_physician_work_dataset(tmpfiles[1])
-# 
-# 
-# tmp <- open_dataset(tmpfiles[1]) %>%
-#   head(10) %>%
-#   collect()
-#  
-# 
-# tmp2 <- open_dataset(tmpfiles2[1]) %>%
-#   head(10) %>%
-#   rename_with(tolower) %>%
-#   collect()
-# 
-# 
-# 
-# tmpp <- sample_n(df, 20)
-# 
-# 
-# 
-# validate_df <- df %>% dcast(year ~ month, value.var = 'n_visits', fun.aggregate = sum)
-# 
-# 
-# 
-# 
+# Testing -----------------------------------------------------------------
 
-
-
+# s <- Sys.time()
+# tmp <- process_single_year_month(2020, 1)
+# e <- Sys.time()
+# print(e - s)
+# 
 

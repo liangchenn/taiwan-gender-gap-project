@@ -1,8 +1,8 @@
 #' @README:
 #' =======
 #' - author: Liang-Cheng Chen
-#' - created_at: 2024-05-2
-#' - last_modified_at: 2024-05-29
+#' - created_at: 2024-08-14
+#' - last_modified_at:
 #'
 #'
 #' What does this file do?
@@ -30,7 +30,7 @@ rm(list = ls()); gc()
 
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap/")
+WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
 
 if (fs::dir_exists(WORKING_DIR_PATH)) {
   setwd(WORKING_DIR_PATH)
@@ -44,11 +44,10 @@ if (fs::dir_exists(WORKING_DIR_PATH)) {
 
 source("R/logger.R")
 
-LOG_FILE <- sprintf("log/create-estimation-data-%s.log", Sys.Date())
+PIPELINE_NAME <- "create-estimation-data"
 
-log_info <- get_logger(name_ = "create-estimation-data", logfile_ = LOG_FILE, level_ = "INFO")
-log_error <- get_logger(name_ = "create-estimation-data", logfile_ = LOG_FILE, level_ = "ERROR")
-
+log_info <- get_logger(name = PIPELINE_NAME, level = "INFO")
+log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 
 
 # Packages ----------------------------------------------------------------
@@ -62,73 +61,134 @@ library(lubridate)
 
 # Functions ----------------------------------------------------------------
 
-create_estimation_dataset <- function(target_year, target_month) {
 
-  WAGE_CAP <- 182000
+get_opdte_file_by_year <- function(year) {
+  
+  DATA_FOLDER <- sprintf("data/raw/OPDTE/year=%d/", year)
+  
+  filepath <- list.files(DATA_FOLDER, pattern = '*.parquet', full.names = T)
+  
+  return(filepath)
+}
 
-  # files were stored with western yyyy format, convert ROC year to western format
-  target_year <- fifelse(target_year <= 1800, target_year + 1911, target_year)
 
-  opdte_inter_file <- sprintf("data/raw/OPDTE/year=%d/month=%02d/part-0.parquet", target_year, target_month)
-  enrollment_inter_file <- sprintf("data/raw/ENROL/year=%d/month=%02d/part-0.parquet", target_year, target_month)
+get_enrol_file_by_year <- function(year) {
+  
+  filepath <- sprintf("data/raw/ENROL/annual/data-%d.parquet", year)
+  
+  return(filepath)
+}
 
 
-  # open data: first filter for current year-month, estimated to lose 5-10% of entries
-  opdte_data <- arrow::open_dataset(opdte_inter_file) %>%
-    filter(year == target_year, month == target_month) %>%
-    collect() %>%
-    # around ~0.04% of doctors have records in both general western and dental or traditional med fields
-    # currently drop these samples, keep only one-field doctors
-    group_by(year, month, isoweek, is_weekend, HOSP_ID, FUNC_TYPE, PRSN_ID) %>%
-    mutate(valid_counts = n()) %>%
-    filter(valid_counts == 1) %>%
-    data.table()
 
-  # since filter within groupby summarization is not possible under arrow's acero operation
-  # collect the data first, and do the summarization using data.table for performance
-  opdte_group_data <- opdte_data[
-    , .(
+process_opdte_by_year <- function(target_year) {
+  
+  opdte_file <- get_opdte_file_by_year(target_year)
+  
+  opdte_data <- arrow::open_dataset(opdte_file) |>
+    mutate(
+      # convert date string to date object to calculate date-related metrics
+      date = lubridate::ymd(FUNC_DATE)
+    ) |>
+    mutate(
+      wday = wday(date, week_start = 1),
+      isoweek = isoweek(date)
+    ) |>
+    mutate(
+      is_weekend = ifelse(wday %in% 6:7, 1, 0)
+    ) |>
+    group_by(
+      year, month, PRSN_ID, FUNC_TYPE, HOSP_ID
+    ) |>
+    summarise(
       # general metrics
       n_visits = sum(n_visits, na.rm = T),
       total_dots = sum(total_dots, na.rm = T),
       total_partial_dots = sum(total_partial_dots, na.rm = T),
       # working-related metrics
-      n_work_days = sum(n_work_days, na.rm = T),
-      n_weekend_work_days = sum(n_work_days[is_weekend == 1], na.rm = T),
-      n_work_weeks = n_distinct(isoweek),
-      n_weekend_work_weeks = n_distinct(isoweek[is_weekend == 1])
-    ),
-    by = .(year, month, HOSP_ID, FUNC_TYPE, PRSN_ID)
-  ]
-
-  # enrollment data to extract gender,  salary
-  enroll_data <- arrow::open_dataset(enrollment_inter_file) %>%
-    filter(year == year, month == month) %>%
-    mutate(
-      salary = ID1_AMT,
-      is_wage_capped = ifelse(ID1_AMT == WAGE_CAP, 1, 0)
-    ) %>%
-    collect() %>%
-    data.table()
-
-  # merge data
-
-  target_data <- merge.data.table(
-    opdte_group_data, enroll_data,
-    by = c("year", "month", "PRSN_ID"),
-    all.x = T, all.y = F
-  )
-
-  return(target_data)
+      n_work_days = n_distinct(FUNC_DATE),
+      n_weekend_work_days = sum(is_weekend, na.rm = T),
+      n_work_weeks = n_distinct(isoweek)
+    ) |>
+    collect()
+  
+  return(opdte_data)
 }
+
+
+process_enrol_by_year <- function(target_year) {
+  
+  # wage cap
+  WAGE_CAP <- 182000
+  
+  # files
+  enrol_files <- get_enrol_file_by_year(target_year)
+  
+  # data
+  enrol_data <- open_dataset(enrol_files) |>
+    mutate(
+      age = year(current_year) - year(birth_year)
+    ) |>
+    mutate(
+      is_wage_caped = ifelse(ID1_AMT == 182000, 1, 0)
+    ) |>
+    mutate(
+      is_male = ifelse(ID_S == 1, 1, 0)
+    ) |>
+    collect()
+  
+  return(enrol_data)
+}
+
+process_single_year <- function(target_year) {
+  
+  log_info(sprintf("Start to process year=%d data", target_year))
+  
+  log_info("...processing OPDTE data")
+  opdte_data <- process_opdte_by_year(target_year)
+  
+  log_info("...processing enrol data")
+  enrol_data <- process_enrol_by_year(target_year)
+  
+  log_info("...fetching main func type info")
+  main_func_type_file <- sprintf("data/processed/main-func-type/data-%d.parquet", target_year)
+  main_func_type_data <- open_dataset(main_func_type_file) |>
+    select(
+      year, month, PRSN_ID, FUNC_TYPE, HOSP_ID 
+    ) |>
+    distinct() |>
+    collect()
+  
+  # merging info
+  log_info("...merging data sets")
+  
+  merged_data <- opdte_data |>
+    # keep only main func type at monthly level
+    inner_join(main_func_type_data, by = c('year', 'month', 'PRSN_ID', 'FUNC_TYPE', 'HOSP_ID')) |>
+    # merge salary and age info from enrollment data
+    inner_join(enrol_data, by = c('year', 'month', 'PRSN_ID'))
+  
+  # user loss
+  total_doctors <- opdte_data |> summarise(value = n_distinct(PRSN_ID))
+  remain_doctors <- merged_data |> summarise(value = n_distinct(PRSN_ID))
+  
+  ratio <- remain_doctors$value / total_doctors$value
+  log_info(sprintf("......The remain doctors ratio = %.3f", ratio))
+  
+  
+  return(collect(merged_data))
+}
+
+
 
 
 
 # Main --------------------------------------------------------------------
 
+OVERWRITE = FALSE
 
 start_year <- 2020
-end_year <- 2016
+end_year <- 2000
 
 years <- start_year:end_year
 
@@ -136,39 +196,42 @@ for (year in years) {
 
   log_info(sprintf("Start for year: %d", year))
 
-  for (month in 1:12) {
+    
+  # format output file destination
+  output_folder <- "data/processed/annual-estimation"
+  output_filepath <- sprintf("%s/data-%d.parquet", output_folder, year)
+  
+  if (!fs::dir_exists(output_folder)) {
+    fs::dir_create(output_folder)
+  }
+  
+  # check if file exists if not in overwrite mode
+  if (!OVERWRITE) {
+    if (fs::file_exists(output_filepath)) {
+      log_info(sprintf("...year=%d file already exists, proceed to next one", year))
+      next
+    }
+  }
+  
+  tryCatch(
+    {
+      target_df <- process_single_year(year)
 
-    tryCatch(
-      {
-        log_info(sprintf("...start merging for month: %d", month))
+      log_info("...finished merging")
+      log_info("...saving data")
+      arrow::write_parquet(target_df, output_filepath)
+      log_info(sprintf("...saved file to %s", output_filepath))
 
-        target_df <- create_estimation_dataset(year, month)
+    }, error = function(err) {
+      log_error(sprintf("...error at %d-%02d: %s", year, month, err))
 
-        log_info("...finished merging")
-
-        output_folder <- "data/processed/monthly-work-salary"
-        output_filepath <- sprintf("%s/data-%d-%02d.parquet", output_folder, year, month)
-
-        if (!fs::dir_exists(output_folder)) {
-          fs::dir_create(output_folder)
-        }
-
-        arrow::write_parquet(target_df, output_filepath)
-        log_info(sprintf("...saved file to %s", output_filepath))
-
-      }, error = function(err) {
-        log_error(sprintf("...error at %d-%02d: %s", year, month, err))
-
-      }, finally = {
-        if (exists("target_df")) {
-          rm(target_df); gc()
-        }
+    }, finally = {
+      if (exists("target_df")) {
+        rm(target_df); gc()
       }
+    }
 
-    ) # end of tryCatch
-
-
-  } # end of month loop
+  ) # end of tryCatch
 } # end of year loop
 
 
@@ -181,17 +244,29 @@ for (year in years) {
 
 # Testing -----------------------------------------------------------------
 
+
+# test_df <- open_dataset(get_opdte_file_by_year(2020)) |>
+#   mutate(
+#     date = lubridate::ymd(FUNC_DATE)
+#   ) |>
+#   mutate(
+#     wday = wday(date, week_start = 1),
+#     isoweek = isoweek(date)
+#   ) |>
+#   mutate(
+#     is_weekend = ifelse(wday %in% 6:7, 1, 0)
+#   ) |>
+#   head(100) |>
+#   collect()
+
+# s <- Sys.time()
+# tmp <- process_opdte_by_year(2020)
+# e <- Sys.time()
+# print(e - s)
 # 
 # s <- Sys.time()
-# tmp <- create_estimation_dataset(2020, 1)
+# tmp <- process_single_year(2020)
 # e <- Sys.time()
-# print(e-s)
-# 
-# 
-# validate_df <- tmp[
-#   , .(.N), by = .(year, month, HOSP_ID, FUNC_TYPE, PRSN_ID)
-# ]
-# 
-# validate_df[N != 1]
-# 
-# 
+# print(e - s)
+
+
