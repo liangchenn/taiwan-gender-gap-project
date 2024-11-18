@@ -128,7 +128,7 @@ process_single_year_month <- function(target_year, target_month) {
 
 # run the pipeline
 
-OVERRIDE <- FALSE # whether to override existing results
+OVERRIDE <- T # whether to override existing results
 
 
 start_year <- 2020
@@ -193,21 +193,21 @@ for (year in start_year:end_year) {
 
 
 # Post-Processing ---------------------------------------------------------
-# rm(list = ls())
-# # merge all data into one
-# full_output_file <- "data/processed/doctor-patients/full-data-2000-2020.parquet"
-# 
-# data_files <- c()
-# for (y in 2000:2020) {
-#   files_ <- list.files(sprintf("data/processed/doctor-patients/year=%d/", y), pattern = "*.parquet", full.names = T)
-#   data_files <- c(data_files, files_)
-# }
-# 
-# 
-# result_data <- open_dataset(data_files) |>
-#   collect()
-# 
-# write_parquet(result_data, full_output_file)
+rm(list = ls())
+# merge all data into one
+full_output_file <- "data/processed/doctor-pat-age/full-data-2000-2020.parquet"
+
+data_files <- c()
+for (y in 2000:2020) {
+  files_ <- list.files(sprintf("data/processed/doctor-pat-age/year=%d/", y), pattern = "*.parquet", full.names = T)
+  data_files <- c(data_files, files_)
+}
+
+
+result_data <- open_dataset(data_files) |>
+  collect()
+
+write_parquet(result_data, full_output_file)
 
 
 # Testing -----------------------------------------------------------------
