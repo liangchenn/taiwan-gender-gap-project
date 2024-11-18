@@ -3,12 +3,15 @@
 #' 
 #' What does this file do?
 #' =======================
-#' - Want to build residualized
+#' - Want to build residualized total dots for each patient on each records
+#' - Residualize total dots by pat gender + pat age + unique ICDs + pat record counts
 #' 
 #' 
 #' What does this file take?
 #' =========================
 #' - Raw Data: OPDTE[89-109], ENROL[89-109]
+#' - Processed Data:
+#'   - main func type: monthly doctors' main func type data `data/processed/main-func-type/data-%d.parquet`
 #' 
 #' 
 #' What does this file output?
@@ -202,13 +205,6 @@ process_single_year_month <- function(target_year, target_month) {
 
 # Main --------------------------------------------------------------------
 
-
-# s <- Sys.time()
-# tmp <- process_single_year_month(2008, 12)
-# e <- Sys.time()
-# print(e - s)
-
-
 # run the pipeline
 
 OVERRIDE <- FALSE # whether to override existing results
@@ -274,14 +270,17 @@ for (year in start_year:end_year) {
 } # end of year for loop
 
 
+# Post-Processing ---------------------------------------------------------
 
-
-
-
-
-
-
-
+visit_level_data_files <- c()
+for (subdir in fs::dir_ls("data/processed/visit-level")) {
+  visit_level_data_files <- c(visit_level_data_files, fs::dir_ls(subdir))
+}
+all_data <- arrow::open_dataset(visit_level_data_files) |>
+    select(year, month, PRSN_ID, FUNC_TYPE, avg_pat_age, avg_pat_female_ratio, avg_pat_ICDs, avg_pat_record_counts, total_dots_residuals) |>
+    collect() |>
+    setDT()
+write_parquet(all_data, "data/processed/visit-level-data.parquet")
 
 
 # Testing -----------------------------------------------------------------
