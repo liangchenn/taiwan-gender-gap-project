@@ -1,0 +1,5 @@
+outs:
+- md5: 17a6eb971f26a36408ccd1f167aebd30
+  size: 849
+  hash: md5
+  path: akm-decomposition-average-results-full-fixefs-latest.csv

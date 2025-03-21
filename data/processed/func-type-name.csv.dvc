@@ -1,0 +1,5 @@
+outs:
+- md5: b8e20ce9e6805c58236c74325d557f5a
+  size: 874
+  hash: md5
+  path: func-type-name.csv
