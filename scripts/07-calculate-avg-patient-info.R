@@ -30,6 +30,8 @@ library(dplyr)
 
 # Setups ------------------------------------------------------------------
 
+source("setup.R")
+
 PIPELINE_NAME <- "doctor-pat-age-gender"
 
 # logger
@@ -44,10 +46,12 @@ log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 # Functions ---------------------------------------------------------------
 
 find_nhi_opdte_file <- function(year) {
-  
+
   roc_year <- fifelse(year > 1911, year - 1911, year)
-  
-  DATA_FOLDER <- "E:/H111235/data/PARQUET"
+
+  # DATA_FOLDER <- "E:/H111235/data/PARQUET"
+  DATA_FOLDER <- file.path(Sys.getenv("ROOT"), "data", "parquet")
+
   log_info(sprintf("......finding OPDTE files for year=%d", year))
   target_files <- list.files(
     DATA_FOLDER,
@@ -55,13 +59,13 @@ find_nhi_opdte_file <- function(year) {
     pattern = sprintf("OPDTE%d(\\d)*_10_0.parquet", roc_year),
     full.names = T
   )
-  
+
   return(target_files)
 }
 
 find_patient_info_file <- function(year) {
-  
-  DATA_FOLDER <- "E:/H111235/liangcheng/gender-gap-new/data/processed/patients-full-info/"
+
+  DATA_FOLDER <- "data/processed/patients-full-info/"
   log_info(sprintf("......finding patient info file for year = %d", year))
   target_files <- list.files(
     DATA_FOLDER,
@@ -69,16 +73,16 @@ find_patient_info_file <- function(year) {
     pattern = sprintf("data-%d", year),
     full.names = T
   )
-  
+
   return(target_files)
 }
 
 
 process_single_year_month <- function(target_year, target_month) {
-  
+
   log_info("......finding files")
   opdte_files <- find_nhi_opdte_file(target_year)
-  
+
   log_info("......loading doctor data from OPDTE")
   doctor_data <- open_dataset(opdte_files[target_month]) |>
     rename_with(toupper) |>
@@ -90,12 +94,12 @@ process_single_year_month <- function(target_year, target_month) {
     filter(year == target_year, month == target_month) |>
     select(year, month, FUNC_DATE, PRSN_ID, ID) |>
     distinct()
-  
+
   log_info("......loading patient data")
   patient_data <- open_dataset(find_patient_info_file(target_year)) |>
     select(-year)
-  
-  
+
+
   log_info("......merging and summarising metrics")
   merged_data <- doctor_data |>
     left_join(patient_data, by = c("ID")) |>
@@ -110,13 +114,13 @@ process_single_year_month <- function(target_year, target_month) {
       visits = n(),
       work_days = n_distinct(FUNC_DATE)
     )
-  
+
   s <- Sys.time()
   result_data <- collect(merged_data)
   e <- Sys.time()
-  
+
   log_info(sprintf("......finished in %.3f s", (e - s)))
-  
+
   return(result_data)
 }
 
@@ -137,19 +141,19 @@ end_year <- 2000
 
 log_info("Program starts!")
 for (year in start_year:end_year) {
-  
+
   log_info(sprintf("Start processing for year=%d", year))
   for (month in 1:12) {
-    
-    
+
+
     log_info(sprintf("...processing for month=%02d", month))
-    
+
     # output destination
     output_dir <- fs::path(sprintf("data/processed/doctor-pat-age/year=%d", year))
     if (!fs::dir_exists(output_dir)) {fs::dir_create(output_dir)}
     output_file <- file.path(output_dir, sprintf("data-%02d.parquet", month))
-    
-    
+
+
     # early skipping logic
     # e.g.
     if (!OVERRIDE) {
@@ -158,35 +162,35 @@ for (year in start_year:end_year) {
         next
       }
     }
-    
-    
+
+
     # Main pipeline w/ error handling
     tryCatch(
       {
         # main process logic
         result_data <- process_single_year_month(year, month)
-        
+
         log_info("...saving result to {output_file}")
         arrow::write_parquet(result_data, output_file)
         log_info("...done!")
-        
+
       }, error = function(err) {
-        
+
         # error handling logic
         log_error("...error occurred when dealing with {year}, {month} data")
         log_error(err)
-        
+
       }, finally = {
         # final execution logic
         # program will always execute this block, good for releasing memory or resources
         if (exists("result_data")) {
           rm(result_data); gc()
         }
-        
+
       } # end of finally
     ) # end of try-catch
-    
-    
+
+
   } # end of month for loop
 } # end of year for loop
 

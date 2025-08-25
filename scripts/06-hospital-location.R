@@ -32,6 +32,8 @@ library(dplyr)
 
 # Setups ------------------------------------------------------------------
 
+source("setup.R")
+
 PIPELINE_NAME <- "new-hospital-loc"
 
 # logger
@@ -46,18 +48,19 @@ log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 # Functions ---------------------------------------------------------------
 
 find_nhi_hosp_file <- function(year) {
-  
+
   roc_year <- fifelse(year > 1911, year - 1911, year)
-  
-  DATA_FOLDER <- "E:/H111235/data/PARQUET"
-  
+
+  # DATA_FOLDER <- "E:/H111235/data/PARQUET"
+  DATA_FOLDER <- file.path(Sys.getenv("ROOT"), "data", "parquet")
+
   target_files <- list.files(
     DATA_FOLDER,
     # keep only western doctor data
     pattern = sprintf("OST_RESMF%d", roc_year),
     full.names = T
   )
-  
+
   return(target_files)
 }
 
@@ -69,14 +72,14 @@ find_nhi_hosp_file <- function(year) {
 
 
 # old codes ---------------------------------------------------------------
-# 
-# 
+#
+#
 # data_file <- find_nhi_hosp_file(2020)
-# 
+#
 # df <- open_dataset(data_file) |>
 #   rename_with(toupper) |>
 #   select(
-#     HOSP_ID, HOS, CITY, 
+#     HOSP_ID, HOS, CITY,
 #     A_BED_ALL, DOC_00, DOC_01
 #   ) |>
 #   mutate(HOSP_ID = as.character(HOSP_ID)) |>
@@ -127,8 +130,8 @@ for (target_year in 2020:2000) {
       mutate(year = target_year) |>
       collect()
   }
-  
-  
+
+
   all_df_list <- append(all_df_list, list(df))
 }
 
@@ -151,7 +154,7 @@ post_df <- df %>%
     DOC_01  = as.numeric(gsub(",", "", DOC_01))
   )
 
-
+if(!fs::dir_exists("data/processed/hops-info")) {fs::dir_create("data/processed/hops-info")}
 arrow::write_parquet(post_df, "data/processed/hosp-info/full-hospital-info-2020-2000.parquet")
 # arrow::write_parquet(post_df, "data/processed/hosp-info/hospital-info-2020.parquet")
 

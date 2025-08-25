@@ -20,7 +20,7 @@
 #' What does this file output?
 #' ======================================
 #' - Dataset for descriptive statistics, and regression:
-#'   - `data/processed/latest-estimation-data.parquet`
+#'   - `data/processed/full-estimation-data.parquet`
 #'
 #'
 
@@ -31,15 +31,23 @@
 
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
+source("setup.R")
 
-if (fs::dir_exists(WORKING_DIR_PATH)) {
-  setwd(WORKING_DIR_PATH)
-  message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
-} else {
-  message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
-}
+# WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
+#
+# if (fs::dir_exists(WORKING_DIR_PATH)) {
+#   setwd(WORKING_DIR_PATH)
+#   message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
+# } else {
+#   message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
+# }
 
+
+# (2) logger
+
+PIPELINE_NAME <- "combine-annual-estimation"
+
+log_info <- get_logger(name = PIPELINE_NAME, level = "INFO")
 
 
 # Packages ------------------------------------------------------------------------------------
@@ -52,6 +60,7 @@ library(arrow)
 
 # Main ----------------------------------------------------------------------------------------
 
+log_info("Start combining the annual estimation data")
 
 TARGET_N_YEARS <- 20
 
@@ -73,4 +82,4 @@ combined_df[, salary := ID1_AMT]
 
 arrow::write_parquet(combined_df, "data/processed/full-estimation-data.parquet")
 
-
+log_info("...Finished")

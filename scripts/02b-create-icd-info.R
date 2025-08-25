@@ -2,8 +2,8 @@
 #' =======
 #' - author: Liang-Cheng Chen
 #' - created_at: 2024-08-18
-#' - last_modified_at: 
-#'    - 
+#' - last_modified_at:
+#'    -
 #'
 #'
 #' What does this file do?
@@ -15,7 +15,7 @@
 #' What does this file take?
 #' =========================
 #' - OPDTE data with only western doctors
-#' 
+#'
 #'
 #' What does this file output?
 #' ======================================
@@ -33,6 +33,8 @@ library(dplyr)
 
 # Setups ------------------------------------------------------------------
 
+source("setup.R")
+
 PIPELINE_NAME <- "icd-patients"
 
 # logger
@@ -47,35 +49,36 @@ log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 # Functions ---------------------------------------------------------------
 
 find_nhi_opdte_file <- function(year) {
-  
+
   roc_year <- fifelse(year > 1911, year - 1911, year)
-  
-  DATA_FOLDER <- "E:/H111235/data/PARQUET"
-  
+
+  # DATA_FOLDER <- "E:/H111235/data/PARQUET"
+  DATA_FOLDER <- file.path(Sys.getenv("ROOT"), "data", "parquet")
+
   target_files <- list.files(
     DATA_FOLDER,
     # keep only western doctor data
     pattern = sprintf("OPDTE%d(\\d)*_10_0.parquet", roc_year),
     full.names = T
   )
-  
+
   return(target_files)
 }
 
 
 
 process_single_year <- function(year) {
-  
-  
+
+
   data_files <- find_nhi_opdte_file(year)
-  
+
   log_info(sprintf("......found %d files for year %d", length(data_files), year))
-  
+
   log_info("......starts to process")
-  
+
   data_files <- find_nhi_opdte_file(2020)
-  
-  
+
+
   s <- proc.time()
   target_data <- open_dataset(data_files) %>%
     rename_with(toupper) %>%
@@ -93,9 +96,9 @@ process_single_year <- function(year) {
     ) %>%
     collect()
   e <- proc.time()
-  
+
   sprintf("......time elapsed: %.3f secs", e - s) |> log_info()
-  
+
   return(target_data)
 }
 
@@ -117,12 +120,14 @@ end_year <- 2000
 
 log_info("Program starts!")
 for (year in start_year:end_year) {
-  
+
   # output destination
   output_dir <- fs::path("data/processed/icd-patients")
+  if (!fs::dir_exists(output_dir)) { fs::dir_create(output_dir) }
+
   output_file <- file.path(output_dir, sprintf("data-%d.parquet", year))
-  
-  
+
+
   # early skipping logic
   # e.g.
   if (!OVERRIDE) {
@@ -131,7 +136,7 @@ for (year in start_year:end_year) {
       next
     }
   }
-  
+
   # Main pipeline w/ error handling
   tryCatch(
     {
@@ -139,30 +144,30 @@ for (year in start_year:end_year) {
       log_info("...start to process data for year={year}")
       result_data <- process_single_year(year)
       log_info("...finished process for year={year}")
-      
+
       log_info("...saving result to {output_file}")
       arrow::write_parquet(result_data, output_file)
       log_info("...done!")
-      
+
     }, error = function(err) {
-      
+
       # error handling logic
       log_error("...error occurred when dealing with {year} data")
       log_error(err)
-      
-      
-      
-      
+
+
+
+
     }, finally = {
       # final execution logic
       # program will always execute this block, good for releasing memory or resources
       if (exists("result_data")) {
         rm(result_data); gc()
       }
-      
-      
-      
-      
+
+
+
+
     } # end of finally
   ) # end of try-catch
 } # end of year for loop
@@ -180,4 +185,4 @@ for (year in start_year:end_year) {
 # Testing -----------------------------------------------------------------
 
 
-tmpp <- process_single_year(2020)
+# tmpp <- process_single_year(2020)

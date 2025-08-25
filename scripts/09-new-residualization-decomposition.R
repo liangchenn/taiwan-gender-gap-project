@@ -4,31 +4,31 @@
 #' - created_at: 2025-01-13
 #' - modified_at:
 #'    - 2025-01-20: focus on raw merged data first
-#'   
-#' 
+#'
+#'
 #' What does this file do?
 #' =======================
 #' - Perform new residualization based on new note on 2025-01-13
-#' 
+#'
 #' - Calculate new metrics:
 #'   1. dots
 #'   2. cases
 #'   3. case quality (predicted dots / cases)
 #'   4. case performance (dots / predicted dots)
-#'   
+#'
 #' - Perform AKM model estimation
-#' 
-#' 
+#'
+#'
 #' What does this file take?
 #' =========================
 #' - Raw Data: OPDTE[89-109], ENROL[89-109]
-#' 
-#' 
+#'
+#'
 #' What does this file output?
 #' ===========================
 #' - save visit-level raw data to `data/visit-level-raw/{year}/{month}.parquet`
 #' - save estimated data to `data/`
-#' 
+#'
 
 
 # Setups ------------------------------------------------------------------
@@ -38,14 +38,15 @@ PIPELINE_NAME <- "new-residual-and-decomp"
 
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
-
-if (fs::dir_exists(WORKING_DIR_PATH)) {
-  setwd(WORKING_DIR_PATH)
-  message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
-} else {
-  message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
-}
+# WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
+#
+# if (fs::dir_exists(WORKING_DIR_PATH)) {
+#   setwd(WORKING_DIR_PATH)
+#   message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
+# } else {
+#   message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
+# }
+source("setup.R")
 
 
 # (2) script logger
@@ -58,7 +59,7 @@ log_error <- get_logger(name = PIPELINE_NAME, level = "ERROR")
 
 # (3) arrow helper
 
-source("src/arrow_helpers.R")
+source("R/arrow_helpers.R")
 
 
 # Packages ----------------------------------------------------------------
@@ -73,44 +74,46 @@ library(fixest)
 # Functions ----------------------------------------------------------------
 
 find_opdte_file_by_year <- function(year) {
-  
+
   # data location
-  DATA_FOLDER <- "E:/H111235/data/PARQUET/"
-  
+  # DATA_FOLDER <- "E:/H111235/data/PARQUET/"
+  DATA_FOLDER <- file.path(Sys.getenv("ROOT"), "data", "parquet")
+
   # year conversion
   roc_year <- fifelse(year < 1911, year, year - 1911)
-  
+
   # file pattern
   file_pattern <- sprintf("OPDTE%d", roc_year)
-  
+
   # path for western doctor
   opdte_files <- list.files(DATA_FOLDER, pattern = file_pattern, full.names = T)
   opdte_files <- opdte_files[str_detect(opdte_files, pattern = "10_0.parquet")]
-  
+
   return(opdte_files)
 }
 
 
 find_enrol_file_by_year <- function(year) {
-  
+
   # data location
-  DATA_FOLDER <- "E:/H111235/data/PARQUET/"
-  
+  # DATA_FOLDER <- "E:/H111235/data/PARQUET/"
+  DATA_FOLDER <- file.path(Sys.getenv("ROOT"), "data", "parquet")
+
   # year conversion
   roc_year <- fifelse(year < 1911, year, year - 1911)
-  
+
   # file pattern
   file_pattern <- sprintf("ENROL%d", roc_year)
-  
+
   # path for western doctor
   enrol_files <- list.files(DATA_FOLDER, pattern = file_pattern, full.names = T)
-  
+
   return(enrol_files)
 }
 
 
 get_merged_data <- function(target_year, target_month) {
-  
+
   # handle the data search window for later reported cases
   OPDTE_MONTH_WINDOW = 1
   MONTH_START <- (target_month - OPDTE_MONTH_WINDOW)
@@ -121,37 +124,37 @@ get_merged_data <- function(target_year, target_month) {
   if (target_month + OPDTE_MONTH_WINDOW > 12) {
     MONTH_END <- target_month
   }
-  
+
   log_info(sprintf("Start to process %d-%02d data", target_year, target_month))
-  
-  
+
+
   # 1. DATA
   # data files
   log_info("...fetching OPDTE and ENROL files")
   opdte_file <- find_opdte_file_by_year(target_year)[MONTH_START:MONTH_END]
   enrol_file <- find_enrol_file_by_year(target_year)[target_month]
-  
-  
+
+
   # load datasets
   log_info(sprintf("......openning doctors' monthly main-func-type data for target_year=%d", target_year))
   MAIN_FUNC_TYPE_DATA_FILE <- sprintf("data/processed/main-func-type/data-%d.parquet", target_year)
   main_type_dataset <- open_dataset(MAIN_FUNC_TYPE_DATA_FILE) |>
     select(year, month, PRSN_ID, FUNC_TYPE, HOSP_ID) |>
     distinct()
-  
+
   # icd severity
   ICD_SEVERITY_DATA_FILE <- "data/processed/ICD-CCI-severity.parquet"
   icd_severity_dataset <- open_dataset(ICD_SEVERITY_DATA_FILE) |>
     select(ICD, severity_index) |>
     rename(ICD9CM_1 = ICD) |>
     distinct()
-  
+
   # icd CCS category
   ICD_CCS_DATA_FILE <- "data/processed/icd-ccs-category.parquet"
   icd_ccs_dataset <- open_dataset(ICD_CCS_DATA_FILE) |>
     select(ICD9CM_1, ccs) |>
     distinct()
-  
+
   log_info("......openning main OPDTE data")
   opdte_dataset <- open_dataset_fix_sch(opdte_file) |>
     rename_with(toupper) |>
@@ -165,15 +168,15 @@ get_merged_data <- function(target_year, target_month) {
     ) |>
     filter(year == target_year, month == target_month) |>
     distinct()
-  
+
   log_info("......openning main ENROL data")
   enrol_dataset <- open_dataset(enrol_file) |>
     rename_with(toupper) |>
     filter(ID_STATUS == 1) |>
     select(ID, ID_S, ID_BIRTHYM) |>
     distinct()
-  
-  
+
+
   # merge data sets for patients
   log_info("...merging datasets")
   # s <- Sys.time()
@@ -199,13 +202,13 @@ get_merged_data <- function(target_year, target_month) {
     setDT()
   # e <- Sys.time()
   log_info("...done")
-  
+
   return(merged_df)
 }
 
 
 add_residualized_metrics <- function(merged_df) {
-  
+
   log_info("...appending patient agg. info")
   # merged_df[, pat_monthly_unique_ICDs := uniqueN(ICD9CM_1), by = .(ID)] # b/c this is already a monthly data
   merged_df[, pat_monthly_record_counts := .N, by = .(ID)]
@@ -215,7 +218,7 @@ add_residualized_metrics <- function(merged_df) {
   # merged_df <- merged_df[!is.na(pat_is_not_male)]
   # regression FE model
   log_info("...residualizaing total dots variable")
-  
+
   # regression model for residualize total dots
   basic_model <- feols(
     log(T_DOT + 1) ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs,
@@ -226,12 +229,12 @@ add_residualized_metrics <- function(merged_df) {
     data = merged_df
   )
   log_info("......done")
-  
+
   merged_df[, residual_dots := basic_model$residuals]
   merged_df[, predicted_dots := basic_model$fitted.values]
   merged_df[, func_residual_dots := func_fe_model$residuals]
   merged_df[, func_predicted_dots := func_fe_model$fitted.values]
-  
+
   return(merged_df)
 }
 
@@ -269,30 +272,30 @@ get_agg_data <- function(merged_df) {
 OVERRIDE <- FALSE # whether to override existing results
 
 
-start_year <- 2018
+start_year <- 2020
 end_year <- 2000
 
 
 log_info("Program starts!")
 for (year in start_year:end_year) {
-  
-  
+
+
   for (month in 1:12) {
-    
-    
+
+
     # log_info(sprintf("...processing for month=%02d", month))
-    
+
     # output destination for raw visit level
     output_dir_raw <- fs::path(sprintf("data/processed/raw-visit-level/year=%d", year))
     if (!fs::dir_exists(output_dir_raw)) {fs::dir_create(output_dir_raw)}
     output_file_raw <- file.path(output_dir_raw, sprintf("data-%02d.parquet", month))
-    
+
     # output destination for agg results
     # output_dir <- fs::path(sprintf("data/processed/new-decomp/year=%d", year))
     # if (!fs::dir_exists(output_dir)) {fs::dir_create(output_dir)}
     # output_file <- file.path(output_dir, sprintf("data-%02d.parquet", month))
-    # 
-    
+    #
+
     # early skipping logic
     # e.g.
     if (!OVERRIDE) {
@@ -301,34 +304,34 @@ for (year in start_year:end_year) {
         next
       }
     }
-    
-    
+
+
     # Main pipeline w/ error handling
     tryCatch(
       {
         # main process logic
-        
+
         # 1. get raw visit level merged data
         merged_df <- get_merged_data(year, month)
         # add_residualized_metrics(merged_df)
-        
+
         log_info("...saving raw data to {output_file_raw}")
         arrow::write_parquet(merged_df, output_file_raw)
         log_info("...done!")
-        
+
         # 2. agg data
         # result_df <- get_agg_data(merged_df)
-        # 
+        #
         # log_info("...saving result data to {output_file}")
         # arrow::write_parquet(result_df, output_file)
         # log_info("...done!")
-        # 
+        #
       }, error = function(err) {
-        
+
         # error handling logic
         log_error("...error occurred when dealing with {year}, {month} data")
         log_error(err)
-        
+
       }, finally = {
         # final execution logic
         # program will always execute this block, good for releasing memory or resources
@@ -338,11 +341,11 @@ for (year in start_year:end_year) {
         if (exists("result_df")) {
           rm(result_data); gc()
         }
-        
+
       } # end of finally
     ) # end of try-catch
-    
-    
+
+
   } # end of month for loop
 } # end of year for loop
 

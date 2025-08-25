@@ -25,6 +25,17 @@
 #'
 
 
+
+# Setup ---------------------------------------------------------------------------------------
+
+source("setup.R")
+
+source("R/logger.R")
+PIPELINE_NAME <- "cal-cum-exp-year"
+log_info <- get_logger(name = PIPELINE_NAME, level = "INFO")
+
+
+
 # Packages ----------------------------------------------------------------
 
 library(arrow)
@@ -37,7 +48,7 @@ library(dplyr)
 # Functions ---------------------------------------------------------------
 
 process_single_year <- function(filepath) {
-  
+
   target_data <- arrow::open_dataset(filepath) %>%
     group_by(PRSN_ID, birth_year, year) %>%
     summarise(
@@ -45,22 +56,18 @@ process_single_year <- function(filepath) {
       total_visits = sum(n_visits, na.rm = T)
     ) %>%
     collect()
-  
-  
+
+
   return(target_data)
-  
+
 }
 
 
 
 
-
-
-
-
-
-
 # Main --------------------------------------------------------------------
+
+log_info("Start calculating cum. experience info")
 
 files <- list.files("data/processed/annual-estimation/", full.names = T)
 
@@ -92,7 +99,7 @@ output_filepath <- "data/processed/cumulative-work-experience-data-2000-2020.par
 
 arrow::write_parquet(cumulative_df, output_filepath)
 
-
+log_info("Finished calculating cum. info")
 
 
 # Merge with estimation data ----------------------------------------------
@@ -108,5 +115,5 @@ merged_data <- estimation_data |>
 
 arrow::write_parquet(merged_data, "data/processed/full-estimation-data-with-exp.parquet")
 
-
+log_info("Finished merging with full estimation data")
 

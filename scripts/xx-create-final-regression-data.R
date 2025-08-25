@@ -1,28 +1,28 @@
 #' README
 #' ======
-#' 
+#'
 #' What does this file do?
 #' =======================
 #' This script creates the final data for regression estimation
-#' 
+#'
 #' It use the estimation data (or estimation data w/ experience) as main.
 #' Then append the following info:
 #'  - wday working status
 #'  - doctors' ICD diagnosis distribution (開了多少診斷\主責多少unique病症)
 #'  - patients' ICD information in previous year (Handle 的病人在去年有多嚴重)
 #'  - (2024-10-23) patients' age and gender in current year-month
-#' 
-#' 
+#'
+#'
 #' What does this file take?
 #' =========================
 #' - see Data Section
-#' 
-#' 
+#'
+#'
 #' What does this file output?
 #' ===========================
 #' - OPDTE intermediate data in data/raw/year={yyyy}/part-0.parquet
-#' 
-#' 
+#'
+#'
 
 
 # Package -----------------------------------------------------------------
@@ -48,12 +48,12 @@ raw_df <- arrow::open_dataset("data/processed/full-estimation-data-with-exp.parq
 # estimation_data <- arrow::open_dataset("data/processed/full-estimation-data.parquet")
 # experience_data <- arrow::open_dataset("data/processed/cumulative-work-experience-data-2000-2020.parquet") |>
 #   select(year, PRSN_ID, cum_total_dots, cum_total_visits, n_years)
-# 
-# 
+#
+#
 # merged_data <- estimation_data |>
 #   left_join(experience_data, by = c("year", "PRSN_ID")) |>
 #   collect()
-# 
+#
 # arrow::write_parquet(merged_data, "data/processed/full-estimation-data-with-exp.parquet")
 
 
@@ -86,7 +86,7 @@ doctor_patients_data <- open_dataset(doctor_patients_file)
 
 
 # (2-4) optional: hosp info
-hosp_info_file <- "data/processed/hosp-info/hospital-info-2020.parquet"
+hosp_info_file <- "data/processed/hosp-info/full-hospital-info-2020-2000.parquet"
 hosp_info_data <- open_dataset(hosp_info_file) |>
   distinct()
 
@@ -137,11 +137,11 @@ arrow::write_parquet(raw_df, "data/processed/raw-full-regression-data.parquet")
 # [Optional] Merge with clustered results ---------------------------------
 
 # cluster_label_df <- arrow::read_parquet("data/processed/latest-cluster-labels.parquet")
-# 
+#
 # est_data <- merge.data.table(est_data, cluster_label_df, by = c("year", "PRSN_ID"), all.x = T, all.y = F)
-# 
-# 
-# 
+#
+#
+#
 # est_data_valid <- merge.data.table(est_data, target_users, by = c("year", "PRSN_ID"), all.x = F, all.y = F)
-# 
+#
 # nrow(est_data_valid) / nrow(est_data)

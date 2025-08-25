@@ -28,16 +28,22 @@
 
 rm(list = ls()); gc()
 
+
+# (0) wage cap
+WAGE_CAP_CONSTANT = 182000
+
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
+source("setup.R")
 
-if (fs::dir_exists(WORKING_DIR_PATH)) {
-  setwd(WORKING_DIR_PATH)
-  message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
-} else {
-  message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
-}
+# WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
+#
+# if (fs::dir_exists(WORKING_DIR_PATH)) {
+#   setwd(WORKING_DIR_PATH)
+#   message(sprintf("Successfully set the cwd to %s", WORKING_DIR_PATH))
+# } else {
+#   message(sprintf("%s not exists, please check the directory path.", WORKING_DIR_PATH))
+# }
 
 
 # (2) script logger
@@ -63,35 +69,35 @@ library(lubridate)
 
 
 get_opdte_file_by_year <- function(year) {
-  
+
   DATA_FOLDER <- sprintf("data/raw/OPDTE/year=%d/", year)
-  
+
   filepath <- list.files(DATA_FOLDER, pattern = '*.parquet', full.names = T)
-  
+
   return(filepath)
 }
 
 
 get_enrol_file_by_year <- function(year) {
-  
+
   filepath <- sprintf("data/raw/ENROL/annual/data-%d.parquet", year)
-  
+
   return(filepath)
 }
 
 
 
 process_opdte_by_year <- function(target_year) {
-  
+
   opdte_file <- get_opdte_file_by_year(target_year)
-  
+
   opdte_data <- arrow::open_dataset(opdte_file) |>
     mutate(
       # convert date string to date object to calculate date-related metrics
       date = lubridate::ymd(FUNC_DATE)
     ) |>
     mutate(
-      wday = wday(date, week_start = 1),
+      wday = wday(date, week_start = 1), # 1: monday, 7: sunday
       isoweek = isoweek(date)
     ) |>
     mutate(
@@ -111,71 +117,71 @@ process_opdte_by_year <- function(target_year) {
       n_work_weeks = n_distinct(isoweek)
     ) |>
     collect()
-  
+
   return(opdte_data)
 }
 
 
 process_enrol_by_year <- function(target_year) {
-  
+
   # wage cap
-  WAGE_CAP <- 182000
-  
+  WAGE_CAP <- WAGE_CAP_CONSTANT
+
   # files
   enrol_files <- get_enrol_file_by_year(target_year)
-  
+
   # data
   enrol_data <- open_dataset(enrol_files) |>
     mutate(
       age = year(current_year) - year(birth_year)
     ) |>
     mutate(
-      is_wage_caped = ifelse(ID1_AMT == 182000, 1, 0)
+      is_wage_caped = ifelse(ID1_AMT == WAGE_CAP, 1, 0)
     ) |>
     mutate(
       is_male = ifelse(ID_S == 1, 1, 0)
     ) |>
     collect()
-  
+
   return(enrol_data)
 }
 
 process_single_year <- function(target_year) {
-  
+
   log_info(sprintf("Start to process year=%d data", target_year))
-  
+
   log_info("...processing OPDTE data")
   opdte_data <- process_opdte_by_year(target_year)
-  
+
   log_info("...processing enrol data")
   enrol_data <- process_enrol_by_year(target_year)
-  
+
   log_info("...fetching main func type info")
   main_func_type_file <- sprintf("data/processed/main-func-type/data-%d.parquet", target_year)
   main_func_type_data <- open_dataset(main_func_type_file) |>
     select(
-      year, month, PRSN_ID, FUNC_TYPE, HOSP_ID 
+      year, month, PRSN_ID, FUNC_TYPE, HOSP_ID
     ) |>
     distinct() |>
     collect()
-  
+
   # merging info
   log_info("...merging data sets")
-  
+
   merged_data <- opdte_data |>
     # keep only main func type at monthly level
     inner_join(main_func_type_data, by = c('year', 'month', 'PRSN_ID', 'FUNC_TYPE', 'HOSP_ID')) |>
     # merge salary and age info from enrollment data
     inner_join(enrol_data, by = c('year', 'month', 'PRSN_ID'))
-  
+
   # user loss
   total_doctors <- opdte_data |> summarise(value = n_distinct(PRSN_ID))
   remain_doctors <- merged_data |> summarise(value = n_distinct(PRSN_ID))
-  
+
   ratio <- remain_doctors$value / total_doctors$value
   log_info(sprintf("......The remain doctors ratio = %.3f", ratio))
-  
-  
+
+
   return(collect(merged_data))
 }
 
@@ -196,15 +202,15 @@ for (year in years) {
 
   log_info(sprintf("Start for year: %d", year))
 
-    
+
   # format output file destination
   output_folder <- "data/processed/annual-estimation"
   output_filepath <- sprintf("%s/data-%d.parquet", output_folder, year)
-  
+
   if (!fs::dir_exists(output_folder)) {
     fs::dir_create(output_folder)
   }
-  
+
   # check if file exists if not in overwrite mode
   if (!OVERWRITE) {
     if (fs::file_exists(output_filepath)) {
@@ -212,7 +218,7 @@ for (year in years) {
       next
     }
   }
-  
+
   tryCatch(
     {
       target_df <- process_single_year(year)
@@ -263,7 +269,7 @@ for (year in years) {
 # tmp <- process_opdte_by_year(2020)
 # e <- Sys.time()
 # print(e - s)
-# 
+#
 # s <- Sys.time()
 # tmp <- process_single_year(2020)
 # e <- Sys.time()
