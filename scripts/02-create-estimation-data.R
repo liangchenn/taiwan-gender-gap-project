@@ -20,7 +20,7 @@
 #'
 #' What does this file output?
 #' ======================================
-#' - Processed annual data for estimation in data/processed/
+#' - Processed annual data for estimation in data/processed/annual-estimation/
 #'
 
 
@@ -185,7 +185,7 @@ process_single_year <- function(target_year) {
 
 # Main --------------------------------------------------------------------
 
-OVERWRITE = FALSE
+OVERWRITE = TRUE
 
 start_year <- 2020
 end_year <- 2000

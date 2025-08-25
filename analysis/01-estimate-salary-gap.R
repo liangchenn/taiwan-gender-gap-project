@@ -3,10 +3,12 @@
 #' - author: Liang-Cheng Chen
 #' - created_at: 2024-05-22
 #' - last_modified_at: 
-#'    - 2024-05-29: reestimate for correctly aggregated data
+#'    - 2024-05-29: re-estimate for correctly aggregated data
 #'    - 2024-06-06: estimate with cluster labels
 #'    - 2024-06-12: estimate with working experience
 #'    - 2024-08-14: modify to fit new aggregate estimation data
+#'    - 2024-08-22: put off the HOSP_ID FE
+#'    - 2025-04-25: make sure the raw_df input is correct #FIXME
 #'
 #'
 #' What does this file do?
@@ -56,9 +58,10 @@ if (fs::dir_exists(WORKING_DIR_PATH)) {
 
 
 # (1) latest estimation data set
-
-# raw_df <- arrow::read_parquet("data/processed/latest-estimation-data.parquet")
-raw_df <- arrow::open_dataset("data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+#FIXME: fix the path for latest regression data
+# raw_df <- arrow::open_dataset("data/processed/latest-estimation-data.parquet")
+# raw_df <- arrow::open_dataset("data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+# raw_df <- arrow::open_dataset("data/processed/full-regression-data.parquet")
 
 
 # (2-1) optional: wday working status
@@ -73,7 +76,7 @@ icd_data_files <- list.files("data/processed/icd-patients/", pattern = "*.parque
 
 
 icd_df <- open_dataset(icd_data_files) %>%
-  filter(year %in% 2016:2020) %>%
+  filter(year %in% 2000:2020) %>%
   group_by(year, month, PRSN_ID) %>%
   summarise(
     total_icds = sum(total_icds, na.rm = T),
@@ -103,10 +106,14 @@ est_data <- copy(raw_df)[
     is_not_male = fifelse(ID_S == 1, 0, 1),
     is_not_taiwanese = fifelse(ID_ROC == 0, 0, 1),
     age = as.integer(age),
-    cohort_year = fifelse(month(birth_year) >= 9, year(birth_year) + 1, year(birth_year))
+    cohort_year = fifelse(month(birth_year) >= 9, year(birth_year) + 1, year(birth_year)),
+    # FIXME: typo in is_employee column, should be is_employer
+    is_employer = is_employee
   )
-][age %in% 18:65][!is.na(ID_STATUS)][cohort_year >= 1976]
+][age %in% 18:65][!is.na(ID_STATUS)][cohort_year >= 1976][is_employer == 0]
 
+
+arrow::write_parquet(est_data, "data/processed/regression-data.parquet")
 
 
 # [Optional] Merge with clustered results ---------------------------------
@@ -146,14 +153,14 @@ age_fe_model <- feols(
 
 
 hospital_fe_model <- feols(
-  salary ~ is_not_male | age + HOSP_ID,
+  salary ~ is_not_male | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID
+  cluster = ~FUNC_TYPE
 )
 
 
 func_type_fe_model <- feols(
-  salary ~ is_not_male | age + HOSP_ID + FUNC_TYPE,
+  salary ~ is_not_male | age + FUNC_TYPE + HOSP_ID,
   data = est_data,
   cluster = ~HOSP_ID + FUNC_TYPE
 )
@@ -191,9 +198,9 @@ prod_age_fe_model <- feols(
 
 prod_hosp_fe_model <- feols(
   salary ~ is_not_male + log(n_visits) + log(n_work_days) + log(n_work_weeks) + log(n_weekend_work_days+1) + 
-    log(cum_total_visits) + n_years + total_dots + total_dots**2 | age + HOSP_ID,
+    log(cum_total_visits) + n_years + total_dots + total_dots**2 | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID
+  cluster = ~FUNC_TYPE
 )
 
 prod_func_fe_model <- feols(
@@ -215,17 +222,17 @@ prod_func_fe_icd_model <- feols(
 prod_wday_model <- feols(
   salary ~ is_not_male + log(n_visits) + log(n_work_days) + log(n_work_weeks) + log(n_weekend_work_days+1) + 
     log(cum_total_visits) + n_years + total_dots + total_dots**2 + 
-    wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 | age + HOSP_ID + FUNC_TYPE,
+    wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID + FUNC_TYPE
+  cluster = ~FUNC_TYPE
 )
 
 prod_wday_wo_days_model <- feols(
   salary ~ is_not_male + log(n_visits) + log(n_work_weeks) + log(n_weekend_work_days+1) + 
     log(cum_total_visits) + n_years + total_dots + total_dots**2 + 
-    wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 | age + HOSP_ID + FUNC_TYPE,
+    wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID + FUNC_TYPE
+  cluster = ~FUNC_TYPE
 )
 
 
@@ -235,9 +242,9 @@ prod_wday_interaction_model <- feols(
     log(cum_total_visits) + n_years + total_dots + total_dots**2 + 
     wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 + 
     is_not_male*wday_2 + is_not_male*wday_3 + is_not_male*wday_4 + is_not_male*wday_5 + is_not_male*wday_6 + is_not_male*wday_7
-  | age + HOSP_ID + FUNC_TYPE,
+  | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID + FUNC_TYPE
+  cluster = ~FUNC_TYPE
 )
 
 
@@ -246,9 +253,9 @@ prod_wday_interaction_wo_days_model <- feols(
     log(cum_total_visits) + n_years + total_dots + total_dots**2 + 
     wday_2 + wday_3 + wday_4 + wday_5 + wday_6 + wday_7 + 
     is_not_male*wday_2 + is_not_male*wday_3 + is_not_male*wday_4 + is_not_male*wday_5 + is_not_male*wday_6 + is_not_male*wday_7
-  | age + HOSP_ID + FUNC_TYPE,
+  | age + FUNC_TYPE,
   data = est_data,
-  cluster = ~HOSP_ID + FUNC_TYPE
+  cluster = ~FUNC_TYPE
 )
 
 

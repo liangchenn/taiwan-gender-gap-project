@@ -3,6 +3,8 @@
 #' - author: Liang-Cheng Chen
 #' - created_at: 2024-08-26
 #' - last_modified_at:
+#'    - 2024-12-10: year-by-year to merge the hosp location info
+#'    - 2025-04-09: add yearly firm characteristics e.g. doctor size
 #'
 #'
 #' What does this file do?
@@ -30,7 +32,7 @@ library(dplyr)
 
 # Setups ------------------------------------------------------------------
 
-PIPELINE_NAME <- "hospital-loc"
+PIPELINE_NAME <- "new-hospital-loc"
 
 # logger
 source("R/logger.R")
@@ -66,18 +68,71 @@ find_nhi_hosp_file <- function(year) {
 
 
 
-data_file <- find_nhi_hosp_file(2020)
+# old codes ---------------------------------------------------------------
+# 
+# 
+# data_file <- find_nhi_hosp_file(2020)
+# 
+# df <- open_dataset(data_file) |>
+#   rename_with(toupper) |>
+#   select(
+#     HOSP_ID, HOS, CITY, 
+#     A_BED_ALL, DOC_00, DOC_01
+#   ) |>
+#   mutate(HOSP_ID = as.character(HOSP_ID)) |>
+#   collect()
 
 
-df <- open_dataset(data_file) |>
-  rename_with(toupper) |>
-  select(
-    HOSP_ID, HOS, CITY, 
-    A_BED_ALL, DOC_00, DOC_01
-  ) |>
-  mutate(HOSP_ID = as.character(HOSP_ID)) |>
-  collect()
 
+# new coes ----------------------------------------------------------------
+
+
+# get all years
+all_df_list <- list()
+for (target_year in 2020:2000) {
+  log_info(sprintf("processing year=%d", target_year))
+  data_file <- find_nhi_hosp_file(target_year)
+  if (target_year > 2016) {
+    df <- open_dataset(data_file) |>
+      rename_with(toupper) |>
+      select(
+        HOSP_ID, HOS, CITY,
+        A_BED_ALL, # all beds since 2017
+        O_BED_ALL, # open beds since 2017, before 2016 BED_ALL
+        NUM_01,    # 日間照護人數
+        EQU_01,    # 手術台
+        EQU_03,    # num of clinic romms
+        DOC_00,    # med staff size
+        DOC_01    # med doctor size
+      ) |>
+      distinct() |>
+      mutate(HOSP_ID = as.character(HOSP_ID)) |>
+      mutate(year = target_year) |>
+      collect()
+  }else{
+    df <- open_dataset(data_file) |>
+      rename_with(toupper) |>
+      select(
+        HOSP_ID, HOS, CITY,
+        A_BED_ALL = NULL, # all beds since 2017
+        O_BED_ALL = BED_ALL, # open beds since 2017, before 2016 BED_ALL
+        NUM_01,    # 日間照護人數
+        EQU_01,    # 手術台
+        EQU_03,    # num of clinic romms
+        DOC_00,    # med staff size
+        DOC_01    # med doctor size
+      ) |>
+      distinct() |>
+      mutate(HOSP_ID = as.character(HOSP_ID)) |>
+      mutate(year = target_year) |>
+      collect()
+  }
+  
+  
+  all_df_list <- append(all_df_list, list(df))
+}
+
+df <- rbindlist(all_df_list, fill = T)
 
 
 # Post-Processing ---------------------------------------------------------
@@ -89,10 +144,16 @@ PUBLIC_CODES <- c(
 )
 
 post_df <- df %>%
-  mutate(is_private = fifelse(as.integer(HOS) %in% PUBLIC_CODES, 0, 1))
+  mutate(is_private = fifelse(as.integer(HOS) %in% PUBLIC_CODES, 0, 1)) |>
+  mutate(
+    O_BED_ALL = as.numeric(gsub(",", "", O_BED_ALL)),
+    DOC_00  = as.numeric(gsub(",", "", DOC_00)),
+    DOC_01  = as.numeric(gsub(",", "", DOC_01))
+  )
 
 
-arrow::write_parquet(post_df, "data/processed/hosp-info/hospital-info-2020.parquet")
+arrow::write_parquet(post_df, "data/processed/hosp-info/full-hospital-info-2020-2000.parquet")
+# arrow::write_parquet(post_df, "data/processed/hosp-info/hospital-info-2020.parquet")
 
 
 

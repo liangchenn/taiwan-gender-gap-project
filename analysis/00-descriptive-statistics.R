@@ -5,6 +5,8 @@
 #' - last_modified_at:
 #'    - 2024-06-12: summary statistics with working experience data (cohort >= 1976)
 #'    - 2024-08-14: modify to fit newly aggregated estimation data
+#'    - 2024-09-18: use new regression data (exclude the employers)
+#'    - 2024-09-26: use 2000-2020 data (exclude the employers)
 #'
 #'
 #' What does this file do?
@@ -29,7 +31,7 @@
 
 # (1) working directory
 
-WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap/")
+WORKING_DIR_PATH <- fs::path("E:/H111235/liangcheng/gender-gap-new/")
 
 if (fs::dir_exists(WORKING_DIR_PATH)) {
   setwd(WORKING_DIR_PATH)
@@ -53,10 +55,15 @@ library(dplyr)
 
 source("src/summary-statistics.R")
 
+source("src/constants.R") # for work type (ID1_IDENT) black list
+
+
 # Main ----------------------------------------------------------------------------------------
 
 # raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data.parquet")
-raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+# raw_monthly_estimation_data <- arrow::read_parquet("data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+
+raw_monthly_estimation_data <- arrow::read_parquet("data/processed/raw-full-regression-data.parquet")
 
 
 raw_monthly_estimation_data[, gender := fifelse(ID_S == 1, "Male", "Female")]
@@ -65,8 +72,14 @@ raw_monthly_estimation_data[, roc := fifelse(ID_ROC == 0, 1, 0)]
 raw_monthly_estimation_data[, cohort_year := fifelse(month(birth_year) >= 9, year(birth_year) + 1, year(birth_year))]
 
 
+# filter out the employers (NOTE: female ratio = 0.4~0.5%; Male ratio = 0/1~0.2%)
+ENROL_ID1_IDENT_BLACK_LIST <- c("13N", "21", "31Q", "31R", "40", "40U", "41", "42", "43V", "43W", "43X", "51", "52", "61", "62", "62S", "62T", "U")
+
+raw_monthly_estimation_data <- raw_monthly_estimation_data[!ID1_IDENT %in% ENROL_ID1_IDENT_BLACK_LIST]
+
 restricted_sample_data <- raw_monthly_estimation_data[(age >= 18) & (age <= 65)][cohort_year >= 1976]
 
+# arrow::write_parquet(restricted_sample_data, "data/processed/employee-regression-data.parquet")
 
 #' (1) basic summary
 #'
@@ -101,6 +114,6 @@ raw_monthly_estimation_data %>%
   )
 
 
-write.csv(basic_summary_overall, "results/summary/overall-sample-basic-summary-with-work-exp.csv")
-write.csv(basic_summary_restricted, "results/summary/age-18-65-sample-basic-summary-with-work-exp.csv")
+write.csv(basic_summary_overall, "results/summary/full-regression-data-summary.csv")
+write.csv(basic_summary_restricted, "results/summary/full-regression-data-summary-18-65-restricted.csv")
 

@@ -215,6 +215,7 @@ add_residualized_metrics <- function(merged_df) {
   # merged_df <- merged_df[!is.na(pat_is_not_male)]
   # regression FE model
   log_info("...residualizaing total dots variable")
+  
   # regression model for residualize total dots
   basic_model <- feols(
     log(T_DOT + 1) ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs,

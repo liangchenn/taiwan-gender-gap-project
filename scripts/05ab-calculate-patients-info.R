@@ -185,11 +185,11 @@ for (year in start_year:end_year) {
 
 
 # Post-processing ---------------------------------------------------------
-
-target_files <- "data/processed/patients-full-info/" |> list.files(pattern = "*.parquet", full.names = T)
-
-
-tmp <- open_dataset(target_files) |> head() |> collect()
+# 
+# target_files <- "data/processed/patients-full-info/" |> list.files(pattern = "*.parquet", full.names = T)
+# 
+# 
+# tmp <- open_dataset(target_files) |> head() |> collect()
 
 
 

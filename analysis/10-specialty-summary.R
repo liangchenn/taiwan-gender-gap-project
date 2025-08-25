@@ -3,7 +3,7 @@
 #' - author: Liang-Cheng Chen
 #' - created_at: 2025-02-11
 #' - last_modified_at:
-#'   - 
+#'   - 2025-02-19: add total dots and doc's salary to the summary data
 #'
 #'
 #' What does this file do?
@@ -48,7 +48,7 @@ target_files <- Sys.glob(DATA_FOLDER)
 main_data <- open_dataset("data/processed/full-regression-data.parquet")
 
 raw_df <- arrow::open_dataset(target_files) |>
-  rename(raw_total_dots = total_dots) |>
+  rename(raw_total_dots = total_dots) |> #TODO: check why the total dots would differ from original estimation data.frame a bit
   inner_join(main_data, by = c("year", "month", "HOSP_ID", "FUNC_TYPE", "PRSN_ID")) |>
   collect() |>
   setDT()
@@ -59,7 +59,9 @@ raw_df <- arrow::open_dataset(target_files) |>
 gender_summary_df <- raw_df[
   , .(
     total_cases = sum(n_cases, na.rm = T),
-    unique_doctors = uniqueN(PRSN_ID)
+    unique_doctors = uniqueN(PRSN_ID),
+    mean_salary = mean(ID1_AMT, na.rm = T),
+    mean_total_dots = mean(raw_total_dots, na.rm = T)
   )
   , by = .(FUNC_TYPE, is_not_male)
 ][, `:=`(overall_cases = sum(total_cases), overall_doctors = sum(unique_doctors)), by = .(FUNC_TYPE)][

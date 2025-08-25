@@ -220,3 +220,11 @@ for (year in target_years) {
 # print(e - s)
 # 
 
+
+# black list worker type: employer
+work_blacklist <- c("13N", "21", "31Q", "31R", "40", "40U", "41", "42", "43V", "43W", "43X", "51", "52", "61", "62", "62S", "62T", "U")
+
+
+
+
+

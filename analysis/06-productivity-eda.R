@@ -84,7 +84,7 @@ visit_per_day_model_func_type <- feols(
   data = df, cluster = ~PRSN_ID
 )
 
-etable(visit_per_day_model, visit_per_day_model_func_type)
+etable(visit_per_day_model, visit_per_day_model_func_type, tex = T, file = "results/temp-visit-per-day-eda.tex")
 
 
 

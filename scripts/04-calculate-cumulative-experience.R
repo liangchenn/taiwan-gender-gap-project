@@ -97,7 +97,7 @@ arrow::write_parquet(cumulative_df, output_filepath)
 
 # Merge with estimation data ----------------------------------------------
 
-estimation_data <- arrow::open_dataset("data/processed/latest-estimation-data.parquet")
+estimation_data <- arrow::open_dataset("data/processed/full-estimation-data.parquet")
 experience_data <- arrow::open_dataset("data/processed/cumulative-work-experience-data-2000-2020.parquet") |>
   select(year, PRSN_ID, cum_total_dots, cum_total_visits, n_years)
 
@@ -106,7 +106,7 @@ merged_data <- estimation_data |>
   left_join(experience_data, by = c("year", "PRSN_ID")) |>
   collect()
 
-arrow::write_parquet(merged_data, "data/processed/latest-estimation-data-with-exp-2016-2020.parquet")
+arrow::write_parquet(merged_data, "data/processed/full-estimation-data-with-exp.parquet")
 
 
 

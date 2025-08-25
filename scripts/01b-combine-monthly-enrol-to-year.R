@@ -3,7 +3,7 @@
 #' - author: Liang-Cheng Chen
 #' - date: 2024-08-14
 #' - modified_at:
-#'    -
+#'    - 2024-09-11: keep `ID1_IDENT` column to filter out the employers
 #' 
 #' What does this file do?
 #' =======================
@@ -54,6 +54,10 @@ library(arrow)
 library(dplyr)
 
 
+# Work Black List
+WORK_BLACKLIST <- c("13N", "21", "31Q", "31R", "40", "40U", "41", "42", "43V", "43W", "43X", "51", "52", "61", "62", "62S", "62T", "U")
+
+
 
 
 # Functions ---------------------------------------------------------------
@@ -77,9 +81,10 @@ process_single_year <- function(target_year) {
   # bind monthly data and select necessary columns
   target_data <- arrow::open_dataset(enrol_files) |>
     select(
-      year, month, ID, PRSN_ID, ID_S, ID_ROC, ID_STATUS,
+      year, month, ID, PRSN_ID, ID_S, ID_ROC, ID_STATUS, ID1_IDENT,
       ID1_AMT, current_year, birth_year
     ) |>
+    mutate(is_employee = ifelse(ID1_IDENT %in% WORK_BLACKLIST, 1, 0)) |>
     collect() |>
     as.data.table()
   

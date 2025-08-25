@@ -1,17 +1,21 @@
-#' README
+#' @README
 #' ======
+#' - Author: Liang-Cheng Chen
+#' - created_at: 2024-11-15
+#' - modified_at:
+#'    - 2024-11-18: add post-processing code to combine all monthly data into one file
+#'    - 2024-11-20: add ICD code to severity index data
+#'    - 2024-12-04: add ICD CCS category
+#'    - 2024-12-11: fix pipeline (CCS NA leads to inconsistent size between residuals and the original data)
 #' 
 #' What does this file do?
 #' =======================
-#' - Want to build residualized total dots for each patient on each records
-#' - Residualize total dots by pat gender + pat age + unique ICDs + pat record counts
+#' - Want to build residualized
 #' 
 #' 
 #' What does this file take?
 #' =========================
 #' - Raw Data: OPDTE[89-109], ENROL[89-109]
-#' - Processed Data:
-#'   - main func type: monthly doctors' main func type data `data/processed/main-func-type/data-%d.parquet`
 #' 
 #' 
 #' What does this file output?
@@ -24,7 +28,7 @@
 
 # Setups ------------------------------------------------------------------
 
-PIPELINE_NAME <- "visit-level-data"
+PIPELINE_NAME <- "new-visit-level-data"
 
 
 # (1) working directory
@@ -108,24 +112,42 @@ process_single_year_month <- function(target_year, target_month) {
   # 1. DATA
   # data files
   log_info("...fetching OPDTE and ENROL files")
-  opdte_file <- find_opdte_file_by_year(target_year)[target_month]
+  opdte_file <- find_opdte_file_by_year(target_year)
   enrol_file <- find_enrol_file_by_year(target_year)[target_month]
+  
   
   # load datasets
   log_info(sprintf("......openning doctors' monthly main-func-type data for target_year=%d", target_year))
   MAIN_FUNC_TYPE_DATA_FILE <- sprintf("data/processed/main-func-type/data-%d.parquet", target_year)
   main_type_dataset <- open_dataset(MAIN_FUNC_TYPE_DATA_FILE) |>
-    select(year, month, PRSN_ID, FUNC_TYPE) |>
+    select(year, month, PRSN_ID, FUNC_TYPE, HOSP_ID) |>
+    distinct()
+  
+  # icd severity
+  ICD_SEVERITY_DATA_FILE <- "data/processed/ICD-CCI-severity.parquet"
+  icd_severity_dataset <- open_dataset(ICD_SEVERITY_DATA_FILE) |>
+    select(ICD, severity_index) |>
+    rename(ICD9CM_1 = ICD) |>
+    distinct()
+  
+  # icd CCS category
+  ICD_CCS_DATA_FILE <- "data/processed/icd-ccs-category.parquet"
+  icd_ccs_dataset <- open_dataset(ICD_CCS_DATA_FILE) |>
+    select(ICD9CM_1, ccs) |>
     distinct()
   
   log_info("......openning main OPDTE data")
   opdte_dataset <- open_dataset_fix_sch(opdte_file) |>
     rename_with(toupper) |>
-    select(FEE_YM, HOSP_ID, FUNC_TYPE, ID, PRSN_ID, ICD9CM_1, T_DOT) |>
+    select(FUNC_DATE, HOSP_ID, FUNC_TYPE, ID, PRSN_ID, ICD9CM_1, T_DOT) |>
     mutate(
-      year=substr(as.character(FEE_YM), 1, 4) |> as.integer(), 
-      month=substr(as.character(FEE_YM), 5, 6) |> as.integer()
+      # year = target_year,
+      # month = target_month
+      #TODO: check if we want to use exact year month
+      year=substr(as.character(FUNC_DATE), 1, 4) |> as.integer(),
+      month=substr(as.character(FUNC_DATE), 5, 6) |> as.integer()
     ) |>
+    filter(year == target_year, month == target_month) |>
     distinct()
   
   log_info("......openning main ENROL data")
@@ -141,9 +163,17 @@ process_single_year_month <- function(target_year, target_month) {
   # s <- Sys.time()
   merged_df <- opdte_dataset |>
     # keep only main func type records for doctors' patients
-    inner_join(main_type_dataset, by = c("year", "month", "PRSN_ID", "FUNC_TYPE")) |>
+    # FIX: 2024-11-18 should add HOSP_ID to merge cols
+    inner_join(main_type_dataset, by = c("year", "month", "PRSN_ID", "FUNC_TYPE", "HOSP_ID")) |>
     # merge patients info
     left_join(enrol_dataset, by = c("ID")) |>
+    # merge with ICD severity info
+    left_join(icd_severity_dataset, by = c("ICD9CM_1")) |>
+    mutate(severity_index = ifelse(is.na(severity_index), 0, severity_index)) |> # fill na, otherwise regression model would have inconsistent nrows to data
+    # merge with ICD CCS info
+    left_join(icd_ccs_dataset, by = c("ICD9CM_1")) |>
+    #NOTE: need to cope with ccs NA cases
+    mutate(ccs = ifelse(is.na(ccs), "-1", ccs)) |> # CCS category was coded as positive INT, use -1 to denote other/missing cases
     # appending patient info
     mutate(birth_year = substr(as.character(ID_BIRTHYM), 1, 4) |> as.integer()) |>
     mutate(age = year - birth_year) |>
@@ -163,7 +193,7 @@ process_single_year_month <- function(target_year, target_month) {
   # merged_df[, pat_is_not_male := fifelse(ID_S == 1, 0, 1)]
   # append patients' current month ICD info
   log_info("...appending patient agg. info")
-  merged_df[, pat_monthly_unique_ICDs := uniqueN(ICD9CM_1), by = .(ID)] # b/c this is already a monthly data
+  # merged_df[, pat_monthly_unique_ICDs := uniqueN(ICD9CM_1), by = .(ID)] # b/c this is already a monthly data
   merged_df[, pat_monthly_record_counts := .N, by = .(ID)]
   log_info("......done")
   #TODO: maybe we could add ICD severity level from R's package
@@ -173,22 +203,29 @@ process_single_year_month <- function(target_year, target_month) {
   log_info("...residualizaing total dots variable")
   # regression model for residualize total dots
   model <- feols(
-    T_DOT ~ pat_is_not_male + pat_monthly_unique_ICDs + pat_monthly_record_counts | age,
+    T_DOT ~ pat_is_not_male + pat_monthly_record_counts + severity_index | age + ccs,
+    data = merged_df
+  )
+  model2 <- feols(
+    T_DOT ~ pat_is_not_male + pat_monthly_record_counts + severity_index | age + ccs + FUNC_TYPE,
     data = merged_df
   )
   log_info("......done")
   
   log_info("...aggregating residualized dots")
   merged_df[, residual_dots := model$residuals]
+  merged_df[, func_residual_dots := model2$residuals]
   # create doctor group data
   group_df <- merged_df[
     , .(
       avg_pat_age = mean(age, na.rm=T),
       avg_pat_female_ratio = mean(pat_is_not_male, na.rm = T),
-      avg_pat_ICDs = mean(pat_monthly_unique_ICDs, na.rm = T),
+      # avg_pat_ICDs = mean(pat_monthly_unique_ICDs, na.rm = T),
       avg_pat_record_counts = mean(pat_monthly_record_counts, na.rm = T),
+      avg_pat_severity_index = mean(severity_index, na.rm = T),
       total_dots = sum(T_DOT, na.rm = T),
       total_dots_residuals = sum(residual_dots, na.rm = T),
+      total_func_dots_residuals = sum(func_residual_dots, na.rm = T),
       n_patients = n_distinct(ID),
       n_visits = .N
     )
@@ -204,6 +241,13 @@ process_single_year_month <- function(target_year, target_month) {
 
 
 # Main --------------------------------------------------------------------
+
+
+# s <- Sys.time()
+# tmp <- process_single_year_month(2008, 12)
+# e <- Sys.time()
+# print(e - s)
+
 
 # run the pipeline
 
@@ -224,7 +268,7 @@ for (year in start_year:end_year) {
     # log_info(sprintf("...processing for month=%02d", month))
     
     # output destination
-    output_dir <- fs::path(sprintf("data/processed/visit-level/year=%d", year))
+    output_dir <- fs::path(sprintf("data/processed/new-visit-level/year=%d", year))
     if (!fs::dir_exists(output_dir)) {fs::dir_create(output_dir)}
     output_file <- file.path(output_dir, sprintf("data-%02d.parquet", month))
     
@@ -270,116 +314,34 @@ for (year in start_year:end_year) {
 } # end of year for loop
 
 
-# Post-Processing ---------------------------------------------------------
+
+
+# Post-processing ---------------------------------------------------------
 
 visit_level_data_files <- c()
-for (subdir in fs::dir_ls("data/processed/visit-level")) {
-  visit_level_data_files <- c(visit_level_data_files, fs::dir_ls(subdir))
+for (subdir in fs::dir_ls("data/processed/new-visit-level/")) {
+
+  tmpfiles <- list.files(subdir, pattern = "*.parquet", full.names = T)
+  visit_level_data_files <- c(visit_level_data_files, tmpfiles)
+
 }
-all_data <- arrow::open_dataset(visit_level_data_files) |>
-    select(year, month, PRSN_ID, FUNC_TYPE, avg_pat_age, avg_pat_female_ratio, avg_pat_ICDs, avg_pat_record_counts, total_dots_residuals) |>
-    collect() |>
-    setDT()
-write_parquet(all_data, "data/processed/visit-level-data.parquet")
+all_df <- open_dataset(visit_level_data_files) |>
+  select(
+    year, month, PRSN_ID, FUNC_TYPE,
+    total_dots_residuals, total_func_dots_residuals, avg_pat_age, avg_pat_female_ratio, avg_pat_record_counts
+  ) |>
+  collect() |>
+  setDT()
+write_parquet(all_df, "data/processed/new-visit-level/patient-visit-level-data.parquet")
+
+
 
 
 # Testing -----------------------------------------------------------------
+# 
+# test_df <- process_single_year_month(2019, 5)
+# 
+# fwrite(test_df, "test-data.csv")
+# 
 
-# opdte_files <- find_opdte_file_by_year(2020)
-# enrol_files <- find_enrol_file_by_year(2020)
-# 
-# midx <- 10
-# 
-# 
-# 
-# 
-# 
-# main_type_dataset <- open_dataset("data/processed/main-func-type/data-2020.parquet") |>
-#   select(year, month, PRSN_ID, FUNC_TYPE) |>
-#   distinct()
-# 
-# opdte_dataset <- open_dataset_fix_sch(opdte_files[midx]) |>
-#   rename_with(toupper) |>
-#   select(FEE_YM, HOSP_ID, FUNC_TYPE, ID, PRSN_ID, ICD9CM_1, T_DOT) |>
-#   mutate(
-#     year=substr(as.character(FEE_YM), 1, 4) |> as.integer(), 
-#     month=substr(as.character(FEE_YM), 5, 6) |> as.integer()
-#   ) |>
-#   distinct()
-# 
-# enrol_dataset <- open_dataset(enrol_files[midx]) |>
-#   rename_with(toupper) |>
-#   filter(ID_STATUS == 1) |>
-#   select(ID, ID_S, ID_BIRTHYM) |>
-#   distinct()
-# 
-# 
-# 
-# s <- Sys.time()
-# merged_df <- opdte_dataset |>
-#   # keep only main func type records for doctors' patients
-#   inner_join(main_type_dataset, by = c("year", "month", "PRSN_ID", "FUNC_TYPE")) |>
-#   # merge patients info
-#   left_join(enrol_dataset, by = c("ID")) |>
-#   collect()
-# e <- Sys.time()
-# print(e - s)
-# 
-# 
-# 
-# 
-# 
-# library(fixest)
-# 
-# 
-# 
-# setDT(merged_df)
-# tmp <- head(merged_df)
-# 
-# 
-# 
-# # append some patient information
-# merged_df[, birth_year := substr(as.character(ID_BIRTHYM), 1, 4) |> as.integer()]
-# merged_df[, age := year - birth_year]
-# merged_df[, pat_is_not_male := fifelse(ID_S == 1, 0, 1)]
-# 
-# # append patients' current month ICD info
-# merged_df[, pat_monthly_unique_ICDs := uniqueN(ICD9CM_1), by = .(year, month, ID)]
-# #TODO: maybe we could add ICD severity level from R's package
-# 
-# # drop NA
-# merged_df <- merged_df[!is.na(pat_is_not_male)]
-# 
-# # regression model for residualize total dots
-# model <- feols(
-#   T_DOT ~ pat_is_not_male + pat_monthly_unique_ICDs | age + FUNC_TYPE,
-#   data = merged_df
-# )
-# 
-# 
-# merged_df[, residual_dots := model$residuals]
-# 
-# 
-# group_df <- merged_df[
-#   , .(
-#     avg_pat_age = mean(age, na.rm=T),
-#     avg_pat_female_ratio = mean(pat_is_not_male, na.rm = T),
-#     avg_pat_ICDs = mean(pat_monthly_unique_ICDs, na.rm = T),
-#     total_dots_residuals = sum(residual_dots),
-#     n_patients = n_distinct(ID),
-#     n_visits = .N
-#   )
-#   , by = .(year, month, FUNC_TYPE, PRSN_ID)
-# ]
-# 
-# arrow::write_parquet(merged_df, "data/processed/test-merged-pat-visit-data.parquet")
-# arrow::write_parquet(group_df, "data/processed/test-group-pat-visit-data.parquet")
-# 
-# 
-# 
-# 
-# 
-# mutate(ifelse(x %in% icd_list_1, "cate1", ifelse(x %in% )))
-# 
-# 
-# 
+

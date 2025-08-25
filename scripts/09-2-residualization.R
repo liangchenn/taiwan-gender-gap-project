@@ -5,6 +5,7 @@
 #' - modified_at:
 #'    - 2025-01-20: focus on raw merged data first
 #'    - 2025-01-22: focus on residualization in scripts/09-2
+#'    - 2025-02-06: add logic to filter for T_DOT > 0 case and replace log() residualization with regular one
 #'   
 #' 
 #' What does this file do?
@@ -78,7 +79,7 @@ find_monthly_raw_data <- function(target_year, target_month) {
     stop(sprintf("file %s does not exist", target_file))
   }
   log_info("......loading")
-  df <- arrow::open_dataset(target_file) |> collect() |> setDT()
+  df <- arrow::open_dataset(target_file) |> filter(T_DOT > 0) |> collect() |> setDT()
   log_info("......done.")
   return(df)
 }
@@ -98,19 +99,19 @@ add_residualized_metrics <- function(merged_df) {
   log_info("...residualizaing total dots variable")
   # regression model for residualize total dots
   basic_model <- feols(
-    log(T_DOT + 1) ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs,
+    T_DOT ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs,
     data = merged_df
   )
   func_fe_model <- feols(
-    log(T_DOT + 1) ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs + FUNC_TYPE,
+    T_DOT ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs + FUNC_TYPE,
     data = merged_df
   )
   log_info("......done")
   
-  merged_df[, log_residual_dots := basic_model$residuals]
-  merged_df[, log_predicted_dots := basic_model$fitted.values]
-  merged_df[, log_func_residual_dots := func_fe_model$residuals]
-  merged_df[, log_func_predicted_dots := func_fe_model$fitted.values]
+  merged_df[, residual_dots := basic_model$residuals]
+  merged_df[, predicted_dots := basic_model$fitted.values]
+  merged_df[, func_residual_dots := func_fe_model$residuals]
+  merged_df[, func_predicted_dots := func_fe_model$fitted.values]
   
   return(merged_df)
 }
@@ -122,22 +123,14 @@ get_agg_data <- function(merged_df) {
     , .(
       n_cases = .N,
       total_dots = sum(T_DOT, na.rm = T),
-      total_log_dots = sum(log(T_DOT + 1), na.rm = T),
-      total_log_predicted_dots = sum(log_predicted_dots, na.rm = T),
-      total_log_residual_dots = sum(log_residual_dots, na.rm = T),
-      total_log_func_predicted_dots = sum(log_func_predicted_dots, na.rm = T),
-      total_log_func_residual_dots = sum(log_func_residual_dots, na.rm = T)
+      total_predicted_dots = sum(predicted_dots, na.rm = T),
+      total_residual_dots = sum(residual_dots, na.rm = T),
+      total_func_predicted_dots = sum(func_predicted_dots, na.rm = T),
+      total_func_residual_dots = sum(func_residual_dots, na.rm = T)
     )
     , by = .(year, month, HOSP_ID, FUNC_TYPE, PRSN_ID)
   ]
-  # [
-  #   , `:=`(
-  #     visit_quality = total_log_predicted_dots / n_cases,
-  #     visit_performance = total_log_dots / total_log_predicted_dots,
-  #     visit_func_quality = total_log_func_predicted_dots / n_cases,
-  #     visit_func_performance = total_log_dots / total_log_func_predicted_dots
-  #   )
-  # ]
+  
   log_info("...done")
   return(group_df)
 }
@@ -145,10 +138,12 @@ get_agg_data <- function(merged_df) {
 
 # Main --------------------------------------------------------------------
 
+# time scheduling
+Sys.sleep(5 * 3600)
 
 # run the pipeline
 
-OVERRIDE <- T # whether to override existing results
+OVERRIDE <- FALSE # whether to override existing results
 
 
 start_year <- 2020
@@ -192,6 +187,8 @@ for (year in start_year:end_year) {
         
         # 1. get raw visit level merged data
         merged_df <- find_monthly_raw_data(year, month)
+        total_rows <- nrow(merged_df)
+        
         add_residualized_metrics(merged_df)
         result_df <- get_agg_data(merged_df)
         
@@ -234,29 +231,29 @@ for (year in start_year:end_year) {
 
 # Testing -----------------------------------------------------------------
 
-merged_df <- find_monthly_raw_data(2020, 5)
-
-
-s <- Sys.time()
-add_residualized_metrics(merged_df)
-e <- Sys.time()
-print(e - s)
-
-
-
-s <- Sys.time()
-result_df <- get_agg_data(merged_df)
-e <- Sys.time()
-print(e - s)
-
-
-
-
-func_fe_model <- feols(
-  T_DOT ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs + FUNC_TYPE,
-  data = merged_df
-)
-
-arr <- func_fe_model$fitted.values
-
-table(arr >= 0) / length(arr)
+# merged_df <- find_monthly_raw_data(2020, 5)
+# 
+# 
+# s <- Sys.time()
+# add_residualized_metrics(merged_df)
+# e <- Sys.time()
+# print(e - s)
+# 
+# 
+# 
+# s <- Sys.time()
+# result_df <- get_agg_data(merged_df)
+# e <- Sys.time()
+# print(e - s)
+# 
+# 
+# 
+# 
+# func_fe_model <- feols(
+#   T_DOT ~ age + age**2 + pat_is_not_male + pat_monthly_record_counts + severity_index | ccs + FUNC_TYPE,
+#   data = merged_df
+# )
+# 
+# arr <- func_fe_model$fitted.values
+# 
+# table(arr >= 0) / length(arr)

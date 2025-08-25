@@ -53,7 +53,7 @@ library(arrow)
 # Main ----------------------------------------------------------------------------------------
 
 
-TARGET_N_YEARS <- 5
+TARGET_N_YEARS <- 20
 
 
 s <- Sys.time()
@@ -71,6 +71,6 @@ print(e - s)
 
 combined_df[, salary := ID1_AMT]
 
-arrow::write_parquet(combined_df, "data/processed/latest-estimation-data.parquet")
+arrow::write_parquet(combined_df, "data/processed/full-estimation-data.parquet")
 
 

@@ -3,6 +3,7 @@
 #' - author: Liang-Cheng Chen
 #' - created_at: 2024-05-22
 #' - last_modified_at:
+#'   - 2024-08-26: dcast using uniqueN instead of sum of dates
 #'
 #'
 #' What does this file do?
@@ -92,11 +93,17 @@ process_single_year <- function(target_year) {
   opdte_data[, wday_label := paste0("wday_", wday)]
   opdte_data[, wday_dummy := 1]
   
+  # dcast_data <- dcast.data.table(
+  #   opdte_data, 
+  #   year + month + PRSN_ID ~ wday_label, 
+  #   value.var = "wday_dummy",
+  #   fun.aggregate = sum
+  # )
   dcast_data <- dcast.data.table(
     opdte_data, 
     year + month + PRSN_ID ~ wday_label, 
-    value.var = "wday_dummy",
-    fun.aggregate = sum
+    value.var = "FUNC_DATE",
+    fun.aggregate = uniqueN
   )
   
   return(dcast_data)
@@ -121,7 +128,7 @@ for (year in years) {
   
   
   # format output file destination
-  output_folder <- "data/processed/work-wday"
+  output_folder <- "data/processed/work-wday-uniqueN/"
   output_filepath <- sprintf("%s/data-%d.parquet", output_folder, year)
   
   if (!fs::dir_exists(output_folder)) {
@@ -180,6 +187,7 @@ for (year in years) {
 # 
 # dcast_data <- dcast.data.table(opdte_data, year + month + PRSN_ID ~ wday_label, value.var = "wday_dummy", fun.aggregate = sum)
 # 
+# dcast_data_2 <- dcast.data.table(opdte_data, year + month + PRSN_ID ~ wday_label, value.var = "FUNC_DATE", fun.aggregate = uniqueN)
 # 
 
 
