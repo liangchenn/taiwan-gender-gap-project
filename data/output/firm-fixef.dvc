@@ -1,0 +1,6 @@
+outs:
+- md5: a6886d4d15015afce6c3c3e74d6c6abe.dir
+  size: 34437
+  nfiles: 6
+  hash: md5
+  path: firm-fixef
