@@ -99,6 +99,11 @@ avg_patients_data <- open_dataset(avg_patients_file)
 # (3) compose and collect raw data
 
 raw_df <- raw_df |>
+  #FIXME: here we encounter year.x and year.y
+  #NOTE: but the joining key have already use year, so might be raw_df merging issue
+  #NOTE: here I use rename to create a new column called year to temporily solve this issue
+  #FIXME: would need to go back to fix and debug raw_df merging process
+  rename(year = year.x) |>
   left_join(wday_work_data, by = c("year", "month", "PRSN_ID")) |>
   left_join(icd_df, by = c("year", "month", "PRSN_ID")) |>
   left_join(doctor_patients_data, by = c("year", "month", "PRSN_ID")) |>
